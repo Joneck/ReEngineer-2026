@@ -140,6 +140,15 @@
   #chatQuestion { flex:1; min-width:0; padding:9px 10px; }
   .row-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
   .row-head h3 { margin:0; flex:1; min-width:120px; }
+  .export-box {
+    display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;
+    margin-left:auto; padding:6px 10px;
+    border:1px solid var(--line); border-radius:8px; background:#11141a;
+  }
+  .export-box .export-label {
+    font-size:12px; font-weight:600; color:var(--muted);
+    text-transform:uppercase; letter-spacing:.04em; margin-right:2px;
+  }
   button.secondary { background:#242a36; border-color:#3a4354; }
   button.secondary:hover { border-color:#5a6578; }
   #reportPanel pre {
@@ -306,8 +315,7 @@ async function run() {
     $('audioSourceRow').hidden = false;
     setAudioSource('original');
     render();
-    const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
-    $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
+    $('status').textContent = `Gotowe w ${body.processing.total_sec} s`;
   } catch (e) {
     $('status').textContent = 'Błąd: ' + e.message;
   } finally {
@@ -349,7 +357,6 @@ function renderSummary() {
     <span>Wypowiedzi: <b>${result.utterances.length}</b></span>
     <span>Model: <b>${esc(result.diarization_model)}</b></span>
     <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
-    ${result.saved_path ? `<span>Eval JSON: <b>${esc(result.saved_path)}</b></span>` : ''}
   </div>`;
 }
 
@@ -549,9 +556,12 @@ function renderTranscript() {
   $('transcript').hidden = false;
   $('transcript').innerHTML = `<div class="row-head">
     <h3>Transkrypcja</h3>
-    <button type="button" class="secondary" id="dlTxt">TXT</button>
-    <button type="button" class="secondary" id="dlCsv">CSV</button>
-    <button type="button" class="secondary" id="dlJson">JSON</button>
+    <div class="export-box" title="Pobierz transkrypcję">
+      <span class="export-label">Export</span>
+      <button type="button" class="secondary" id="dlTxt">TXT</button>
+      <button type="button" class="secondary" id="dlCsv">CSV</button>
+      <button type="button" class="secondary" id="dlJson">JSON</button>
+    </div>
   </div>${html}`;
   $('transcript').querySelectorAll('.utt').forEach(el => el.onclick = () => play(+el.dataset.id));
   $('dlTxt').onclick = () => downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
