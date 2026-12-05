@@ -19,6 +19,8 @@
 #     print(ask_question("needle", ['needle in a haystack', 'pin', 'pointy', 'okapi', 'tall horse', 'zebra', 'giraffe']))
 
 import re
+import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 import chromadb
@@ -32,6 +34,11 @@ def _format_ts(seconds: float) -> str:
     return f"{mins:02d}:{secs:02d}"
 
 
+@lru_cache(maxsize=2)
+def _load_encoder(model_name: str):
+    return SentenceTransformer(model_name)
+
+
 class MeetingRAG:
     def __init__(
         self,
@@ -39,10 +46,10 @@ class MeetingRAG:
         collection_name: str = "meetings",
         # hf_embed_model: str = "BAAI/bge-m3",
         hf_embed_model: str = "all-MiniLM-L6-v2",
-        chat_model: str = "qwen3:8b",
+        chat_model: str | None = None,
     ):
-        self.encoder = SentenceTransformer(hf_embed_model)
-        self.chat_model = chat_model
+        self.encoder = _load_encoder(hf_embed_model)
+        self.chat_model = chat_model or os.getenv("RAG_CHAT_MODEL", "gpt-oss-local")
 
         Path(persist_dir).mkdir(parents=True, exist_ok=True)
         self.client = chromadb.PersistentClient(path=persist_dir)
@@ -66,6 +73,7 @@ class MeetingRAG:
                     "start": float(seg.get("start", 0.0)),
                     "end": float(seg.get("end", 0.0)),
                     "text": text,
+                    "speaker": str(seg.get("speaker") or "UNKNOWN"),
                 }
             )
 
@@ -81,6 +89,7 @@ class MeetingRAG:
                 "segment_id": s["segment_id"],
                 "start": s["start"],
                 "end": s["end"],
+                "speaker": s["speaker"],
             }
             for s in valid_segments
         ]
@@ -93,6 +102,10 @@ class MeetingRAG:
         )
         return len(valid_segments)
 
+    # Keep the requested camelCase name available for integrations.
+    def addTranscription(self, meeting_id: str, segments: list[dict[str, Any]]) -> int:
+        return self.add_transcript(meeting_id, segments)
+
     def ask(self, question: str, n_results: int = 6, meeting_id: str | None = None) -> tuple[str, list[str], list[dict]]:
         query_embedding = self._embed([question])[0]
         where_filter = {"meeting_id": meeting_id} if meeting_id else None
@@ -101,38 +114,49 @@ class MeetingRAG:
             query_embeddings=[query_embedding],
             n_results=n_results,
             where=where_filter,
+            include=["documents", "metadatas", "distances"],
         )
 
         docs = results.get("documents", [[]])[0]
         metas = results.get("metadatas", [[]])[0]
+        distances = results.get("distances", [[]])[0]
+        max_distance = float(os.getenv("RAG_MAX_DISTANCE", "1.15"))
+        relevant = [
+            (doc, meta, distance)
+            for doc, meta, distance in zip(docs, metas, distances)
+            if distance is not None and distance <= max_distance
+        ]
+        docs = [item[0] for item in relevant]
+        metas = [item[1] for item in relevant]
         if not docs:
-            return "Relevant information not found.", [], []
+            return "Nie ma wystarczających informacji w transkrypcji.", [], []
 
         context_parts = []
         for doc, meta in zip(docs, metas):
             m_id = meta.get("segment_id", "nieznane")
             ts_range = f"{_format_ts(meta.get('start', 0))} - {_format_ts(meta.get('end', 0))}"
-            context_parts.append(f"[segment: {m_id} | time: {ts_range}]\n{doc}")
+            speaker = meta.get("speaker", "UNKNOWN")
+            context_parts.append(f"[segment: {m_id} | speaker: {speaker} | time: {ts_range}]\n{doc}")
 
         context = "\n\n---\n\n".join(context_parts)
         prompt = (
             "Answer only using following fragments of transcripts.\n"
-            "If in the context there is not answer just write it.\n"
-            "Answer and provide the exact quote, time stamps and segment id.\n\n"
+            "If the context does not contain enough evidence, say that the transcript does not provide enough information. "
+            "Do not use outside knowledge or guess.\n"
+            "For every factual claim, cite supporting source IDs exactly as [segment: ID]. "
+            "Include speaker and timestamp when available.\n\n"
             f"Context:\n{context}\n\n"
             f"Question:\n{question}"
         )
 
-        print(prompt)
-
         client = OpenAI(
-            base_url="https://shower-disco-fraction-hunting.trycloudflare.com/v1",
-            api_key="reengineer",
+            base_url=os.getenv("RAG_API_BASE_URL", "https://shower-disco-fraction-hunting.trycloudflare.com/v1"),
+            api_key=os.getenv("RAG_API_KEY", "reengineer"),
             timeout=110.0,
             max_retries=0,
         )
         response = client.chat.completions.create(
-            model="gpt-oss-local",
+            model=self.chat_model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=256,
             temperature=0.2,
@@ -151,7 +175,14 @@ class MeetingRAG:
                 cited_docs.append(doc)
                 cited_metas.append(meta)
 
+        if not cited_docs and not re.search(r"not enough information|insufficient information|does not provide enough", content, re.I):
+            content = "Nie mogę potwierdzić odpowiedzi na podstawie znalezionych fragmentów transkrypcji."
+
         return content, cited_docs, cited_metas
+
+
+# Spelling used by the application layer; keep MeetingRAG for existing callers.
+MeetingRag = MeetingRAG
 
 if __name__ == "__main__":
     rag = MeetingRAG()

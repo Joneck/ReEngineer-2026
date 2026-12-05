@@ -48,6 +48,15 @@
   .cols { display:grid; gap:8px; }
   .col { border-left:3px solid; padding-left:6px; }
   .col-title { font-size:12px; font-weight:700; margin-bottom:2px; }
+  #chatPanel { max-width:900px; }
+  #chatMessages { display:flex; flex-direction:column; gap:10px; max-height:420px; overflow:auto; margin:12px 0; }
+  .chat-message { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px 12px; border-radius:8px; background:#20242d; }
+  .chat-message.user { align-self:flex-end; background:#243b70; max-width:85%; }
+  .chat-message.assistant { align-self:flex-start; max-width:95%; }
+  .chat-evidence { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chat-evidence button { background:#242a36; border-color:#3a4354; font-size:12px; }
+  #chatForm { display:flex; gap:8px; }
+  #chatQuestion { flex:1; min-width:0; padding:9px 10px; }
 </style>
 </head>
 <body>
@@ -66,12 +75,20 @@
     <audio id="audio" controls></audio>
   </div>
   <div class="panel" id="transcript" hidden></div>
+  <section class="panel" id="chatPanel" hidden>
+    <h3 style="margin-top:0">Zapytaj o nagranie</h3>
+    <div id="chatMessages" aria-live="polite"></div>
+    <form id="chatForm">
+      <input id="chatQuestion" type="text" placeholder="Zadaj pytanie o treść spotkania…" autocomplete="off" required>
+      <button id="chatSend" type="submit">Wyślij</button>
+    </form>
+  </section>
 </main>
 <script>
 const COLORS = ['#4f8cff', '#ff8c42', '#3ecf8e', '#c77dff', '#ffd166', '#4dd4e0', '#f472b6', '#a3e635'];
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-let result = null, stopAt = null, colorOf = {};
+let result = null, stopAt = null, colorOf = {}, meetingId = null;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -103,6 +120,9 @@ async function run() {
       throw new Error(msg);
     }
     result = body;
+    meetingId = body.meeting_id;
+    $('chatMessages').replaceChildren();
+    $('chatPanel').hidden = !meetingId;
     render();
     const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
     $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
@@ -199,6 +219,60 @@ function play(id) {
   audio.play();
 }
 
+function appendChatMessage(role, text, evidence = []) {
+  const message = document.createElement('div');
+  message.className = `chat-message ${role}`;
+  message.textContent = text;
+  if (evidence.length) {
+    const sources = document.createElement('div');
+    sources.className = 'chat-evidence';
+    for (const item of evidence) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${item.speaker} · ${fmt(item.start)}–${fmt(item.end)}`;
+      button.title = item.text;
+      button.onclick = () => {
+        audio.currentTime = Math.max(0, item.start);
+        stopAt = item.end;
+        audio.play();
+      };
+      sources.append(button);
+    }
+    message.append(sources);
+  }
+  $('chatMessages').append(message);
+  $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+}
+
+async function askQuestion(event) {
+  event.preventDefault();
+  if (!meetingId) return;
+  const question = $('chatQuestion').value.trim();
+  if (!question) return;
+  appendChatMessage('user', question);
+  $('chatQuestion').value = '';
+  $('chatSend').disabled = true;
+  const pending = document.createElement('div');
+  pending.className = 'chat-message assistant';
+  pending.textContent = 'Szukam w transkrypcji…';
+  $('chatMessages').append(pending);
+  try {
+    const resp = await fetch(`/meetings/${encodeURIComponent(meetingId)}/ask`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    pending.remove();
+    appendChatMessage('assistant', body.answer, body.evidence || []);
+  } catch (e) {
+    pending.textContent = `Nie udało się uzyskać odpowiedzi: ${e.message}`;
+  } finally {
+    $('chatSend').disabled = false;
+    $('chatQuestion').focus();
+  }
+}
+
 function tick() {
   if (result) {
     const t = audio.currentTime;
@@ -214,6 +288,7 @@ function tick() {
 }
 
 $('go').onclick = run;
+$('chatForm').addEventListener('submit', askQuestion);
 requestAnimationFrame(tick);
 </script>
 </body>

@@ -11,6 +11,9 @@ dependencies = [
     "pyannote-audio>=4.0",
     "python-dotenv>=1.2.4",
     "numpy>=2.2.6",
+    "chromadb>=1.0.0",
+    "openai>=1.0.0",
+    "sentence-transformers>=3.0.0",
 ]
 
 [tool.uv]

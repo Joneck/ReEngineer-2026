@@ -1,11 +1,14 @@
 import os
+import uuid
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from fastapi.responses import FileResponse
 
 from app import asr, diarization, export_eval, pipeline
+from rag import MeetingRag
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 STATIC_DIR = Path(__file__).parent / "static"
@@ -13,6 +16,21 @@ SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR", Path.home() / "Downloads" / "REHEAR"
 EVAL_OUT_DIR = Path(os.getenv("EVAL_OUT_DIR", Path(__file__).resolve().parent.parent / "evaluate" / "results"))
 
 app = FastAPI(title="RE:HEAR")
+meeting_rags: dict[str, MeetingRag] = {}
+
+
+class AskRequest(BaseModel):
+    question: str
+
+
+def _create_meeting_rag() -> tuple[str, MeetingRag]:
+    meeting_id = uuid.uuid4().hex
+    try:
+        rag = MeetingRag(persist_dir=os.getenv("RAG_PERSIST_DIR", "rag_hf_db"))
+    except Exception as e:
+        raise HTTPException(503, f"RAG initialization failed: {e}") from e
+    meeting_rags[meeting_id] = rag
+    return meeting_id, rag
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -65,13 +83,21 @@ def transcribe(
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
 ):
     data = _read_upload(file)
+    meeting_id, meeting_rag = _create_meeting_rag()
     try:
         result = asr.transcribe(data, language=language, audio_mode=audio_mode)
     except ValueError as e:
+        meeting_rags.pop(meeting_id, None)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except asr.ASRError as e:
+        meeting_rags.pop(meeting_id, None)
         raise HTTPException(502, str(e)) from e
-    return {"filename": file.filename, **result}
+    try:
+        meeting_rag.addTranscription(meeting_id, result.get("segments", []))
+    except Exception as e:
+        meeting_rags.pop(meeting_id, None)
+        raise HTTPException(503, f"Could not index transcript: {e}") from e
+    return {"filename": file.filename, "meeting_id": meeting_id, **result}
 
 
 @app.post("/analyze")
@@ -84,14 +110,24 @@ def analyze(
 ):
     data = _read_upload(file)
     clip_id = Path(file.filename or "clip").stem
+    meeting_id, meeting_rag = _create_meeting_rag()
     try:
         result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers)
     except ValueError as e:
+        meeting_rags.pop(meeting_id, None)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except diarization.DiarizationError as e:
+        meeting_rags.pop(meeting_id, None)
         raise HTTPException(503, str(e)) from e
     except asr.ASRError as e:
+        meeting_rags.pop(meeting_id, None)
         raise HTTPException(502, str(e)) from e
+
+    try:
+        meeting_rag.addTranscription(meeting_id, result.get("utterances", []))
+    except Exception as e:
+        meeting_rags.pop(meeting_id, None)
+        raise HTTPException(503, f"Could not index transcript: {e}") from e
 
     pcm = result.pop("pcm", None)
     eval_doc = export_eval.to_eval_result(result, clip_id, pcm=pcm)
@@ -99,7 +135,34 @@ def analyze(
 
     return {
         "filename": file.filename,
+        "meeting_id": meeting_id,
         "saved_path": str(saved),
         "eval_result": eval_doc,
         **result,
     }
+
+
+@app.post("/meetings/{meeting_id}/ask")
+def ask_meeting(meeting_id: str, request: AskRequest):
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(422, "Question cannot be empty")
+    meeting_rag = meeting_rags.get(meeting_id)
+    if meeting_rag is None:
+        raise HTTPException(404, "Meeting not found; upload and analyze the audio again")
+    try:
+        answer, docs, metas = meeting_rag.ask(question, meeting_id=meeting_id)
+    except Exception as e:
+        raise HTTPException(502, f"RAG answer generation failed: {e}") from e
+
+    evidence = [
+        {
+            "segment_id": str(meta.get("segment_id", "")),
+            "start": float(meta.get("start", 0)),
+            "end": float(meta.get("end", 0)),
+            "speaker": meta.get("speaker", "UNKNOWN"),
+            "text": doc,
+        }
+        for doc, meta in zip(docs, metas)
+    ]
+    return {"meeting_id": meeting_id, "answer": answer, "evidence": evidence}
