@@ -1,0 +1,22 @@
+services:
+  rehear:
+    build: .
+    ports:
+      - "${PORT:-8001}:8001"
+    env_file:
+      - .env
+    environment:
+      DIARIZATION_DEVICE: cpu
+      HF_HOME: /cache/huggingface
+      RAG_PERSIST_DIR: /data/rag_hf_db
+      PORT: "8001"
+    volumes:
+      # Persist HF models (pyannote) + sentence-transformers across restarts
+      - rehear-hf-cache:/cache/huggingface
+      # Persist Chroma RAG index
+      - rehear-rag:/data/rag_hf_db
+    restart: unless-stopped
+
+volumes:
+  rehear-hf-cache:
+  rehear-rag:

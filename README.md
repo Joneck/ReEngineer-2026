@@ -9,6 +9,7 @@ Analiza audio (ASR + diarizacja) + RAG po transkrypcji.
 | **macOS** | [README-macOS.md](README-macOS.md) |
 | **Windows** | [README-Windows.md](README-Windows.md) |
 | **Linux** | [README-Linux.md](README-Linux.md) |
+| **Docker** | poniżej |
 
 W skrócie: zainstaluj **uv** + **ffmpeg**, ustaw `HF_TOKEN` w `.env`, odpal skrypt `dev`.
 
@@ -16,6 +17,19 @@ W skrócie: zainstaluj **uv** + **ffmpeg**, ustaw `HF_TOKEN` w `.env`, odpal skr
 - Windows (PowerShell) → `.\scripts\dev.ps1`
 
 UI po starcie: **http://127.0.0.1:8001/**
+
+### Docker (wszędzie z Dockerem)
+
+Wymaga pliku `.env` z `HF_TOKEN=hf_...` (skopiuj z `.env.example`). Obraz jest CPU-only.
+
+```bash
+cp .env.example .env   # wstaw prawdziwy HF_TOKEN
+docker compose up --build
+```
+
+UI: **http://127.0.0.1:8001/** · Health: `curl http://127.0.0.1:8001/health`
+
+Cache modeli HF i indeks RAG są w named volumes (`rehear-hf-cache`, `rehear-rag`) — przetrwają restart. Pierwszy build ściąga torch (~1 GB); pierwszy `/analyze` pobiera wagi pyannote.
 
 ## Wspólne wymagania
 
