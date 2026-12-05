@@ -219,9 +219,24 @@ def _utterances_from_full_asr(segments: list[dict], turns: list[dict]) -> list[d
     return merged
 
 
+def _whisper_log(segments: list[dict], text: str, *, source: str) -> dict:
+    """Raw Whisper payload for UI / debug (before speaker assignment)."""
+    lines = [
+        f"[{seg.get('start', 0):.2f}–{seg.get('end', 0):.2f}] {seg.get('text', '')}"
+        for seg in segments
+    ]
+    return {
+        "source": source,
+        "text": text,
+        "segments": segments,
+        "segment_count": len(segments),
+        "lines": lines,
+    }
+
+
 def _finalize(pcm: bytes, diar: dict, utterances: list[dict], *, language: str, mode_used: str,
               model_name: str, diarization_sec: float, asr_sec: float, asr_requests: int,
-              t_start: float, full_transcript: str | None = None) -> dict:
+              t_start: float, whisper_log: dict | None = None) -> dict:
     _annotate_overlap(utterances, diar["overlaps"])
     _annotate_loudness(pcm, utterances)
     groups = _assign_groups(utterances)
@@ -248,8 +263,9 @@ def _finalize(pcm: bytes, diar: dict, utterances: list[dict], *, language: str, 
             "total_sec": round(time.perf_counter() - t_start, 2),
         },
     }
-    if full_transcript is not None:
-        result["full_transcript"] = full_transcript
+    if whisper_log is not None:
+        result["whisper_log"] = whisper_log
+        result["full_transcript"] = whisper_log.get("text") or ""
     return result
 
 
@@ -266,17 +282,43 @@ def _analyze_cut(pcm: bytes, total: float, diar: dict, language: str, audio_mode
         ))
     asr_sec = time.perf_counter() - t0
 
+    raw_segments = []
     for u, r in zip(utterances, results):
         u["text"] = r["text"]
         u["asr_segments"] = r["segments"]
         u["asr_skipped"] = r["skipped"]
         u["audio_source"] = "mixed"
+        for seg in r["segments"]:
+            raw_segments.append({
+                **seg,
+                "utterance_id": u["id"],
+                "speaker_hint": u["speaker"],
+                "skipped": False,
+            })
+        if r["skipped"]:
+            raw_segments.append({
+                "start": u["start"],
+                "end": u["end"],
+                "text": "",
+                "utterance_id": u["id"],
+                "speaker_hint": u["speaker"],
+                "skipped": True,
+                "skip_reason": "likely_noise" if u.get("likely_noise") else "too_short",
+            })
 
+    raw_segments.sort(key=lambda s: (s["start"], s["end"]))
+    full_text = " ".join(s["text"] for s in raw_segments if s.get("text")).strip()
+    wlog = _whisper_log(raw_segments, full_text, source="per_utterance_cuts")
+    print(f"[whisper_log] mode={mode_used} segments={wlog['segment_count']}", flush=True)
+    print("[whisper_log] full text:", full_text, flush=True)
+    for line in wlog["lines"]:
+        print("[whisper_log]", line, flush=True)
     return _finalize(
         pcm, diar, utterances,
         language=language, mode_used=mode_used, model_name=model_name,
         diarization_sec=diarization_sec, asr_sec=asr_sec,
         asr_requests=sum(not r["skipped"] for r in results), t_start=t_start,
+        whisper_log=wlog,
     )
 
 
@@ -316,12 +358,16 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
         diarization_sec = max(0.0, wall)  # wall-clock of the parallel stage
 
         utterances = _utterances_from_full_asr(transcript["segments"], diar["turns"])
+        print("[whisper_log] full transcript:", transcript["text"], flush=True)
+        for line in _whisper_log(transcript["segments"], transcript["text"], source="full_mix")["lines"]:
+            print("[whisper_log]", line, flush=True)
         return _finalize(
             pcm, diar, utterances,
             language=language, mode_used="whisper_first", model_name=diarization.DIARIZATION_MODEL,
             diarization_sec=diarization_sec, asr_sec=asr_sec,
             asr_requests=max(1, int((total + asr.MAX_CHUNK_SEC - 1) // asr.MAX_CHUNK_SEC)),
-            t_start=t_start, full_transcript=transcript["text"],
+            t_start=t_start,
+            whisper_log=_whisper_log(transcript["segments"], transcript["text"], source="full_mix"),
         )
 
     t0 = time.perf_counter()

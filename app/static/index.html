@@ -48,6 +48,8 @@
   .cols { display:grid; gap:8px; }
   .col { border-left:3px solid; padding-left:6px; }
   .col-title { font-size:12px; font-weight:700; margin-bottom:2px; }
+  .log-box { margin:0; max-height:320px; overflow:auto; background:#11141a; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; color:#c8cdd8; }
+  .log-meta { color:var(--muted); font-size:12px; margin:0 0 8px; }
 </style>
 </head>
 <body>
@@ -68,6 +70,11 @@
 </header>
 <main>
   <div class="panel" id="summary" hidden></div>
+  <div class="panel" id="whisperLog" hidden>
+    <h3 style="margin:0 0 6px">Log Whisper (surowe wyjście ASR)</h3>
+    <p class="log-meta" id="whisperLogMeta"></p>
+    <pre class="log-box" id="whisperLogBox"></pre>
+  </div>
   <div class="panel" id="timelinePanel" hidden>
     <div class="timeline" id="timeline"></div>
     <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać</div>
@@ -135,6 +142,7 @@ function render() {
   colorOf = {};
   result.speakers.forEach((s, i) => colorOf[s] = COLORS[i % COLORS.length]);
   renderSummary();
+  renderWhisperLog();
   renderTimeline();
   renderTranscript();
 }
@@ -142,9 +150,6 @@ function render() {
 function renderSummary() {
   const p = result.processing;
   $('summary').hidden = false;
-  const full = result.full_transcript
-    ? `<div style="margin-top:10px;color:var(--muted);font-size:13px"><b style="color:var(--text)">Whisper (całość):</b> ${esc(result.full_transcript)}</div>`
-    : '';
   $('summary').innerHTML = `<div class="stats">
     <span>Plik: <b>${esc(result.filename)}</b></span>
     <span>Długość: <b>${fmt(result.duration_sec)}</b></span>
@@ -154,7 +159,42 @@ function renderSummary() {
     <span>Tryb: <b>${esc(result.mode)}</b></span>
     <span>Model: <b>${esc(result.diarization_model)}</b></span>
     <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
-  </div>${full}`;
+  </div>`;
+}
+
+function renderWhisperLog() {
+  const log = result.whisper_log;
+  const panel = $('whisperLog');
+  if (!log) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const srcLabel = log.source === 'full_mix'
+    ? 'Whisper na cały miks (przed przypisaniem mówców)'
+    : 'Whisper na wycinki per turn pyannote';
+  $('whisperLogMeta').textContent =
+    `${srcLabel} · ${log.segment_count} segmentów · model: ${result.asr_model || '—'}`;
+
+  const parts = [];
+  parts.push('=== PEŁNY TEKST ===');
+  parts.push(log.text || '(pusty)');
+  parts.push('');
+  parts.push('=== SEGMENTY ===');
+  for (const seg of log.segments || []) {
+    const skip = seg.skipped ? `  [SKIP ${seg.skip_reason || ''}]` : '';
+    const hint = seg.speaker_hint ? `  ← cut:${seg.speaker_hint}` : '';
+    parts.push(`[${fmt(seg.start)}–${fmt(seg.end)}] ${seg.text || '∅'}${hint}${skip}`);
+  }
+  $('whisperLogBox').textContent = parts.join('\n');
+  console.group('[RE:HEAR] Whisper log');
+  console.log('source:', log.source);
+  console.log('text:', log.text);
+  console.table((log.segments || []).map(s => ({
+    start: s.start, end: s.end, text: s.text,
+    speaker_hint: s.speaker_hint, skipped: s.skipped || false,
+  })));
+  console.groupEnd();
 }
 
 function renderTimeline() {
