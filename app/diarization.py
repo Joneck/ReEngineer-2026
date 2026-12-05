@@ -34,8 +34,38 @@ def _token() -> str:
     return token
 
 
+def _patch_speechbrain_token_kwarg() -> None:
+    """pyannote 4.2 passes token= into speechbrain 1.x, which rejects it."""
+    try:
+        from speechbrain.inference.classifiers import EncoderClassifier
+    except ImportError:
+        return
+    if getattr(EncoderClassifier.from_hparams, "_rehear_patched", False):
+        return
+    original = EncoderClassifier.from_hparams
+
+    allowed = {
+        "hparams_file", "overrides", "overrides_must_match", "savedir",
+        "download_only", "local_strategy", "fetch_config", "run_opts",
+    }
+
+    def from_hparams(source, hparams_file="hyperparams.yaml", **kwargs):
+        # pyannote 4.2 forwards HF kwargs (token/revision/...) that speechbrain 1.x rejects
+        clean = {k: v for k, v in kwargs.items() if k in allowed and v is not None}
+        run_opts = clean.get("run_opts")
+        if isinstance(run_opts, dict) and isinstance(run_opts.get("device"), torch.device):
+            clean["run_opts"] = {**run_opts, "device": str(run_opts["device"])}
+        return original(source=source, hparams_file=hparams_file, **clean)
+
+    from_hparams._rehear_patched = True  # type: ignore[attr-defined]
+    EncoderClassifier.from_hparams = staticmethod(from_hparams)  # type: ignore[method-assign]
+
+
 def _load(name: str):
     from pyannote.audio import Pipeline
+
+    if "separation" in name:
+        _patch_speechbrain_token_kwarg()
 
     pipeline = Pipeline.from_pretrained(name, token=_token())
     if pipeline is None:
