@@ -198,7 +198,6 @@
 <header>
   <h1>RE:HEAR</h1>
   <input type="file" id="file" accept="audio/*">
-  <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
   <button id="go">Analizuj</button>
   <span id="status"></span>
 </header>
@@ -349,7 +348,6 @@ async function run() {
     const fd = new FormData();
     fd.append('file', blob, name);
     fd.append('language', 'en');
-    fd.append('max_speakers', $('maxSpk').value);
     const resp = await fetch('/analyze', { method: 'POST', body: fd });
     const body = await resp.json();
     if (!resp.ok) {

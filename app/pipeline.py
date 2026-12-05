@@ -294,8 +294,8 @@ def analyze(
     data: bytes | None = None,
     language: str = "en",
     audio_mode: str = "raw",
-    min_speakers: int | None = 1,
-    max_speakers: int | None = 4,
+    min_speakers: int | None = None,
+    max_speakers: int | None = None,
     *,
     pcm: bytes | None = None,
 ) -> dict:

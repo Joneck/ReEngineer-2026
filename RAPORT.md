@@ -63,7 +63,7 @@ najpierw Whisper na całym miksie, potem mapowanie segmentów na mówców z pyan
 
 ## 4. Use case’y z perspektywy użytkownika
 
-1. **Wgraj nagranie i uruchom analizę** — wybór pliku audio, opcjonalnie limit liczby mówców, przycisk „Analizuj”.
+1. **Wgraj nagranie i uruchom analizę** — wybór pliku audio, przycisk „Analizuj”.
 2. **Zobacz podsumowanie spotkania** — czas trwania, liczba mówców, ile sekund mowy jednoczesnej.
 3. **Przejrzyj timeline kto mówił kiedy** — kolorowe bloki per speaker, zaznaczone pasma overlapów.
 4. **Odsłuchaj konkretną wypowiedź** — klik w blok / fragment → odtwarzanie tylko tego zakresu.

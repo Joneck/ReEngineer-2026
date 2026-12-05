@@ -171,8 +171,6 @@ def analyze(
     file: UploadFile = File(...),
     language: Literal["en", "pl", "auto"] = Form("en"),
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
-    min_speakers: int = Form(1),
-    max_speakers: int = Form(4),
 ):
     data = _read_upload(file)
     clip_id = Path(file.filename or "clip").stem
@@ -186,8 +184,6 @@ def analyze(
         result = pipeline.analyze(
             language=language,
             audio_mode=audio_mode,
-            min_speakers=min_speakers,
-            max_speakers=max_speakers,
             pcm=pcm,
         )
     except ValueError as e:
