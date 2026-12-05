@@ -9,8 +9,8 @@
   "timings_ms": {
     "normalize": 0,
     "denoise": 0,
-    "diarization": 2080,
-    "asr": 2000
+    "diarization": 8590,
+    "asr": 2200
   },
   "segments": [
     {

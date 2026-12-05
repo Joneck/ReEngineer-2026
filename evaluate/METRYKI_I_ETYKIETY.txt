@@ -1,0 +1,191 @@
+RE:HEAR — jak liczymy błąd (evaluate) i skąd biorą się etykietki (UI)
+====================================================================
+
+Ten dokument opisuje dwie osobne rzeczy:
+  A) metryki jakości vs ground_truth (skrypt evaluate/evaluate.py)
+  B) etykietki / flagi przy wypowiedziach w UI (app/pipeline.py + index.html)
+
+Nie mylić: etykietki NIE wpływają na WER/cpWER. Evaluate czyta tylko
+speaker / start / end / text z plików evaluate/results/*.json.
+
+
+--------------------------------------------------------------------
+A) LICZENIE BŁĘDU (evaluate.py vs ground_truth.json)
+--------------------------------------------------------------------
+
+Wejście
+-------
+- ground_truth.json: dla każdego klipu lista segmentów
+    {speaker, start_sec, end_sec, text}
+- evaluate/results/<id>.json: nasz wynik
+    {speaker: "SPK_0", start, end, text, flags?}
+
+Przed porównaniem tekst jest normalizowany:
+  - małe litery
+  - bez interpunkcji
+  - myślniki/underscore → spacja
+  - opcjonalnie (--drop-fillers): wyrzucane um/uh/mm/hmm itd.
+
+
+1) WER  (Word Error Rate)  — tylko tekst, bez mówców
+----------------------------------------------------
+Składamy WSZYSTKIE słowa z ground_truth w kolejności czasu w jedną listę.
+To samo dla naszego wyniku.
+Liczymy odległość Levenshteina na listach słów
+  (podstawienie / wstawienie / usunięcie = 1 błąd).
+
+  WER = liczba_błędów / liczba_słów_w_ground_truth
+
+Niżej = lepiej.
+WER NIE karze za złe przypisanie do osoby — liczy się tylko czy słowa
+w ogóle padły w transkrypcji (w dowolnym mówcy).
+
+
+2) cpWER  (concatenated permutation WER)  — GŁÓWNA METRYKA
+---------------------------------------------------------
+Dla każdego mówcy sklejamy jego segmenty w jeden ciąg słów
+(osobno w GT, osobno w wyniku).
+
+Nazwy mówców (A/B/C vs SPK_0/SPK_1) NIE muszą się zgadzać.
+Szukamy optymalnego dopasowania hyp→GT (minimalizacja sumy WER
+między parami mówców — Hungarian / permutacje).
+
+  cpWER = suma_błędów_po_dopasowaniu / liczba_słów_w_ground_truth
+
+Niżej = lepiej.
+Łapie naraz:
+  - błędy ASR (złe słowa)
+  - błędy diarizacji (tekst u złej osoby / zgubiony mówca)
+
+Jeśli w wyniku brakuje mówcy, jego słowa z GT liczą się jako
+całkowicie pominięte → cpWER rośnie mocno.
+
+
+3) SpkAcc  (speaker time accuracy)
+----------------------------------
+Patrzymy na CZAS, nie na tekst.
+Budujemy macierz pokrycia czasowego: ile sekund overlapu ma
+każda para (mówca GT × mówca wyniku).
+Dopasowujemy nazwy tak, by zmaksymalizować wspólny czas.
+  SpkAcc = dopasowany_czas / łączny_czas_mówienia_w_GT
+
+Wyżej = lepiej.
+Wysoki SpkAcc + wysoki cpWER → tekst kiepski, ale granice mówców OK.
+Niski SpkAcc → złe / za mało mówców (typowy problem przy overlapach).
+
+
+Agregacja
+---------
+RAZEM / czyste / szum 12dB = średnie WAŻONE
+(suma błędów / suma słów, suma czasu / suma czasu) — dłuższe klipy
+znaczą więcej.
+
+
+Uruchomienie
+------------
+  python evaluate/evaluate.py evaluate/results evaluate/ground_truth.json \
+      --label "whisper_first"
+
+albo:
+  uv run python scripts/run_eval.py
+
+
+--------------------------------------------------------------------
+B) ETYKIETKI PRZY WYPOWIEDZIACH (UI)
+--------------------------------------------------------------------
+
+Powstają w pipeline PO analizie (Whisper + pyannote).
+Backend zapisuje liczby/flagi; frontend tylko je wypisuje.
+
+Kod:
+  - liczenie:     app/pipeline.py  (_annotate_overlap, _annotate_loudness, _flags)
+  - wyświetlanie: app/static/index.html  (funkcja uttHtml)
+
+
+1) „nakładanie X% z SPEAKER_YY”
+-------------------------------
+Źródło: pyannote (pełna diarizacja), lista overlaps =
+przedziały, w których jednocześnie są aktywni ≥ 2 mówcy.
+
+Dla wypowiedzi U:
+  overlap_sec   = ile sekund U leży w takich przedziałach
+                  (i dotyczy U.speaker)
+  overlap_ratio = overlap_sec / długość_U
+  overlap_with  = lista innych mówców z tych overlapów
+
+UI pokazuje badge, gdy overlap_ratio > 0
+  (nawet ~0.004 zaokrągla się do „nakładanie 0%”).
+
+Osobno flaga systemowa "overlap" w JSON powstaje dopiero gdy
+  overlap_ratio >= 0.3  (OVERLAP_FLAG_RATIO).
+
+Znaczenie: „w tym czasie pyannote widział też kogoś innego”.
+To NIE znaczy, że tekst pochodzi od dwóch osób — Whisper i tak
+dostał miks / jeden strumień.
+
+
+2) „możliwe zmyślenie ASR”  (possible_hallucination)
+----------------------------------------------------
+Heurystyka, nie pewność.
+
+Warunki naraz:
+  - długość wypowiedzi <= 2.5 s
+  - cały tekst (po wyciągnięciu słów a-z0-9) to jedna z fraz:
+      thank you
+      thanks for watching
+      thank you for watching
+      you
+      bye
+      thank you very much
+
+Whisper często „wymyśla” takie zdania na ciszy / końcówce pliku.
+Flaga = ostrzeżenie: sprawdź usłuchem.
+
+
+3) „delikatny odgłos / szum”  (likely_noise)
+-------------------------------------------
+Liczymy głośność RMS wypowiedzi w dB.
+Baseline = mediana RMS wypowiedzi >= 1 s w całym klipie.
+  rms_rel_db = rms_db - baseline
+
+likely_noise gdy:
+  długość <= 2.0 s  ORAZ  rms_rel_db <= -12 dB
+
+Czyli krótki i wyraźnie cichszy niż typowa mowa → raczej szmer,
+nie pełna kwestia.
+
+
+4) „bardzo cichy”  (very_quiet)
+------------------------------
+  rms_rel_db <= -20 dB
+(nawet jeśli dłuższy fragment).
+
+
+5) Placeholdery zamiast tekstu
+------------------------------
+  „nie rozpoznano mowy”     — Whisper zwrócił pusty tekst
+  „krótka wypowiedź (<0.6s)” — (głównie stary tryb wycinków) ASR pominięty
+  „delikatny odgłos / szum…” — likely_noise, bez transkrypcji
+
+
+6) Flagi w pliku evaluate (export_eval.py)
+-----------------------------------------
+Do results/*.json idzie uproszczony zestaw:
+  - empty_text  — brak tekstu
+  - overlap     — overlap_ratio > 0  LUB flaga overlap z pipeline
+
+Etykietki UI typu „możliwe zmyślenie” / „bardzo cichy”
+NIE są kopiowane do formatu evaluate (kolega od RAG/evaluate
+dostaje głównie speaker/start/end/text + te dwie flagi).
+
+
+--------------------------------------------------------------------
+Szybkie mapowanie: objaw → co sprawdzić
+--------------------------------------------------------------------
+Wysoki WER, OK SpkAcc     → problem ASR (tekst)
+OK WER, niski SpkAcc      → problem diarizacji / assign mówców
+Wysoki cpWER              → zwykle mieszanka obu; często zgubieni mówcy
+nakładanie + zły tekst    → miks w overlapie; Whisper słyszy dominujący głos
+możliwe zmyślenie         → podejrzany krótki „Thank you.” / „Bye.”
+--------------------------------------------------------------------
+)

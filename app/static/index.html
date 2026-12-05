@@ -48,29 +48,18 @@
   .cols { display:grid; gap:8px; }
   .col { border-left:3px solid; padding-left:6px; }
   .col-title { font-size:12px; font-weight:700; margin-bottom:2px; }
-  .log-box { margin:0; max-height:320px; overflow:auto; background:#11141a; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; color:#c8cdd8; }
-  .log-meta { color:var(--muted); font-size:12px; margin:0 0 8px; }
 </style>
 </head>
 <body>
 <header>
   <h1>RE:HEAR</h1>
-  <select id="sample"><option value="">— przykładowy klip —</option></select>
-  <span style="color:var(--muted)">lub</span>
   <input type="file" id="file" accept="audio/*">
-  <select id="language"><option value="en">en</option><option value="pl">pl</option><option value="auto">auto</option></select>
-  <span style="color:var(--muted);font-size:13px">Whisper → pyannote</span>
   <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
   <button id="go">Analizuj</button>
   <span id="status"></span>
 </header>
 <main>
   <div class="panel" id="summary" hidden></div>
-  <div class="panel" id="whisperLog" hidden>
-    <h3 style="margin:0 0 6px">Log Whisper (surowe wyjście ASR)</h3>
-    <p class="log-meta" id="whisperLogMeta"></p>
-    <pre class="log-box" id="whisperLogBox"></pre>
-  </div>
   <div class="panel" id="timelinePanel" hidden>
     <div class="timeline" id="timeline"></div>
     <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać</div>
@@ -88,28 +77,21 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const pct = t => `${(100 * t / result.duration_sec).toFixed(3)}%`;
 
-async function loadSamples() {
-  const names = await (await fetch('/samples')).json();
-  for (const n of names) $('sample').insertAdjacentHTML('beforeend', `<option>${esc(n)}</option>`);
-}
-
-async function getAudio() {
+function getAudio() {
   const f = $('file').files[0];
-  if (f) return { blob: f, name: f.name };
-  const name = $('sample').value;
-  if (!name) throw new Error('Wybierz klip albo plik');
-  return { blob: await (await fetch(`/samples/${encodeURIComponent(name)}`)).blob(), name };
+  if (!f) throw new Error('Wybierz plik audio');
+  return { blob: f, name: f.name };
 }
 
 async function run() {
   $('go').disabled = true;
-  $('status').textContent = 'Analizuję (Whisper całość → pyannote)…';
+  $('status').textContent = 'Analizuję…';
   try {
-    const { blob, name } = await getAudio();
+    const { blob, name } = getAudio();
     audio.src = URL.createObjectURL(blob);
     const fd = new FormData();
     fd.append('file', blob, name);
-    fd.append('language', $('language').value);
+    fd.append('language', 'en');
     fd.append('max_speakers', $('maxSpk').value);
     const resp = await fetch('/analyze', { method: 'POST', body: fd });
     const body = await resp.json();
@@ -135,7 +117,6 @@ function render() {
   colorOf = {};
   result.speakers.forEach((s, i) => colorOf[s] = COLORS[i % COLORS.length]);
   renderSummary();
-  renderWhisperLog();
   renderTimeline();
   renderTranscript();
 }
@@ -149,46 +130,10 @@ function renderSummary() {
     <span>Mówcy: <b>${result.speakers.length}</b></span>
     <span>Mowa jednoczesna: <b>${result.overlap_total_sec.toFixed(1)} s</b> (${result.overlaps.length} fragm.)</span>
     <span>Wypowiedzi: <b>${result.utterances.length}</b></span>
-    <span>Tryb: <b>Whisper → pyannote</b></span>
     <span>Model: <b>${esc(result.diarization_model)}</b></span>
     <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
     ${result.saved_path ? `<span>Eval JSON: <b>${esc(result.saved_path)}</b></span>` : ''}
   </div>`;
-}
-
-function renderWhisperLog() {
-  const log = result.whisper_log;
-  const panel = $('whisperLog');
-  if (!log) {
-    panel.hidden = true;
-    return;
-  }
-  panel.hidden = false;
-  const srcLabel = log.source === 'full_mix'
-    ? 'Whisper na cały miks (przed przypisaniem mówców)'
-    : 'Whisper na wycinki per turn pyannote';
-  $('whisperLogMeta').textContent =
-    `${srcLabel} · ${log.segment_count} segmentów · model: ${result.asr_model || '—'}`;
-
-  const parts = [];
-  parts.push('=== PEŁNY TEKST ===');
-  parts.push(log.text || '(pusty)');
-  parts.push('');
-  parts.push('=== SEGMENTY ===');
-  for (const seg of log.segments || []) {
-    const skip = seg.skipped ? `  [SKIP ${seg.skip_reason || ''}]` : '';
-    const hint = seg.speaker_hint ? `  ← cut:${seg.speaker_hint}` : '';
-    parts.push(`[${fmt(seg.start)}–${fmt(seg.end)}] ${seg.text || '∅'}${hint}${skip}`);
-  }
-  $('whisperLogBox').textContent = parts.join('\n');
-  console.group('[RE:HEAR] Whisper log');
-  console.log('source:', log.source);
-  console.log('text:', log.text);
-  console.table((log.segments || []).map(s => ({
-    start: s.start, end: s.end, text: s.text,
-    speaker_hint: s.speaker_hint, skipped: s.skipped || false,
-  })));
-  console.groupEnd();
 }
 
 function renderTimeline() {
@@ -269,9 +214,6 @@ function tick() {
 }
 
 $('go').onclick = run;
-$('file').onchange = () => { if ($('file').files[0]) $('sample').value = ''; };
-$('sample').onchange = () => { $('file').value = ''; };
-loadSamples();
 requestAnimationFrame(tick);
 </script>
 </body>
