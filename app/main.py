@@ -24,6 +24,8 @@ meeting_aliases: dict[str, dict[str, str]] = {}
 # meeting_id -> {"original_wav": bytes, "denoised_wav": bytes|None}
 # Analysis always uses original; denoised is playback-only (lazy).
 meeting_audio: dict[str, dict] = {}
+# meeting_id -> utterances (+ filename) for full-context LLM reports
+meeting_transcripts: dict[str, dict] = {}
 
 _rag_lock = threading.Lock()
 _shared_rag = None
@@ -31,6 +33,11 @@ _shared_rag = None
 
 class AskRequest(BaseModel):
     question: str
+
+
+class ReportRequest(BaseModel):
+    instruction: str
+    format: Literal["txt", "md"] = "md"
 
 
 class SpeakerAliasesRequest(BaseModel):
@@ -81,6 +88,7 @@ def _drop_meeting(meeting_id: str) -> None:
     meeting_rags.pop(meeting_id, None)
     meeting_aliases.pop(meeting_id, None)
     meeting_audio.pop(meeting_id, None)
+    meeting_transcripts.pop(meeting_id, None)
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -146,6 +154,10 @@ def transcribe(
     except Exception as e:
         _drop_meeting(meeting_id)
         raise HTTPException(503, f"Could not index transcript: {e}") from e
+    meeting_transcripts[meeting_id] = {
+        "filename": file.filename,
+        "utterances": list(result.get("segments") or []),
+    }
     return {
         "filename": file.filename,
         "meeting_id": meeting_id,
@@ -203,6 +215,10 @@ def analyze(
     meeting_audio[meeting_id] = {
         "original_wav": original_wav,
         "denoised_wav": None,
+    }
+    meeting_transcripts[meeting_id] = {
+        "filename": file.filename,
+        "utterances": list(result.get("utterances") or []),
     }
 
     return {
@@ -309,4 +325,48 @@ def ask_meeting(meeting_id: str, request: AskRequest):
         "answer": answer,
         "evidence": evidence,
         "speaker_aliases": aliases,
+    }
+
+
+@app.post("/meetings/{meeting_id}/report")
+def report_meeting(meeting_id: str, request: ReportRequest):
+    """Generate a custom LLM report from the full meeting transcript and return file content."""
+    instruction = request.instruction.strip()
+    if not instruction:
+        raise HTTPException(422, "Report instruction cannot be empty")
+    meeting_rag = meeting_rags.get(meeting_id)
+    stored = meeting_transcripts.get(meeting_id)
+    if meeting_rag is None or stored is None:
+        raise HTTPException(404, "Meeting not found; upload and analyze the audio again")
+    aliases = meeting_aliases.get(meeting_id, {})
+    try:
+        content = meeting_rag.generate_report(
+            instruction,
+            stored.get("utterances") or [],
+            fmt=request.format,
+            speaker_aliases=aliases,
+            filename=stored.get("filename"),
+        )
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except Exception as e:
+        err = str(e)
+        if "530" in err or "502" in err or "503" in err:
+            raise HTTPException(
+                502,
+                "Organizer LLM tunnel is down or overloaded (Cloudflare "
+                f"{err}). Report uses the same LLM as chat — retry in a moment "
+                "or update RAG_API_BASE_URL if the tunnel URL changed.",
+            ) from e
+        raise HTTPException(502, f"Report generation failed: {e}") from e
+
+    ext = "md" if request.format == "md" else "txt"
+    stem = Path(str(stored.get("filename") or meeting_id)).stem or meeting_id
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in stem) or "rehear"
+    return {
+        "meeting_id": meeting_id,
+        "format": ext,
+        "filename": f"{safe}_report.{ext}",
+        "content": content,
+        "instruction": instruction,
     }

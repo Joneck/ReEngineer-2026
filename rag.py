@@ -20,6 +20,7 @@
 
 import re
 import os
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,38 @@ def _openai_client():
         timeout=110.0,
         max_retries=0,
     )
+
+
+def _chat_completion(
+    *,
+    model: str,
+    messages: list[dict[str, str]],
+    max_tokens: int,
+    temperature: float,
+    retries: int = 2,
+):
+    """Same organizer LLM as /ask — retry transient Cloudflare tunnel errors (502/503/530)."""
+    client = _openai_client()
+    last_err: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            return client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stream=False,
+            )
+        except Exception as e:
+            last_err = e
+            text = str(e)
+            transient = any(code in text for code in ("502", "503", "530", "timeout", "Timeout"))
+            if attempt < retries and transient:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    assert last_err is not None
+    raise last_err
 
 
 class MeetingRAG:
@@ -173,7 +206,7 @@ class MeetingRAG:
         }
         context_parts = []
         for doc, meta in zip(docs, metas):
-            m_id = meta.get("segment_id", "nieznane")
+            m_id = meta.get("segment_id", "unknown")
             ts_range = f"{_format_ts(meta.get('start', 0))} - {_format_ts(meta.get('end', 0))}"
             speaker = self._speaker_label(meta.get("speaker", "UNKNOWN"), aliases)
             context_parts.append(f"[segment: {m_id} | speaker: {speaker} | time: {ts_range}]\n{doc}")
@@ -205,12 +238,11 @@ class MeetingRAG:
             f"Question:\n{question}"
         )
 
-        response = _openai_client().chat.completions.create(
+        response = _chat_completion(
             model=self.chat_model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=256,
             temperature=0.2,
-            stream=False,
         )
 
         content = response.choices[0].message.content or ""
@@ -229,6 +261,78 @@ class MeetingRAG:
             content = "No direct citations used, less trustworthy answer." + content
 
         return prefix + content, cited_docs, cited_metas
+
+    def generate_report(
+        self,
+        instruction: str,
+        utterances: list[dict[str, Any]],
+        *,
+        fmt: str = "md",
+        speaker_aliases: dict[str, str] | None = None,
+        filename: str | None = None,
+    ) -> str:
+        """Build a custom report from the full transcript via the chat LLM."""
+        instruction = (instruction or "").strip()
+        if not instruction:
+            raise ValueError("Report instruction cannot be empty")
+
+        fmt = (fmt or "md").strip().lower()
+        if fmt not in ("txt", "md", "markdown"):
+            raise ValueError("format must be txt or md")
+        if fmt == "markdown":
+            fmt = "md"
+
+        aliases = {
+            str(k): str(v).strip()
+            for k, v in (speaker_aliases or {}).items()
+            if str(v).strip()
+        }
+
+        lines: list[str] = []
+        for seg in sorted(
+            utterances or [],
+            key=lambda u: (float(u.get("start", 0)), int(u.get("id", 0) or 0)),
+        ):
+            text = str(seg.get("text", "")).strip()
+            if not text:
+                continue
+            speaker = self._speaker_label(str(seg.get("speaker") or "UNKNOWN"), aliases)
+            start = _format_ts(float(seg.get("start", 0)))
+            end = _format_ts(float(seg.get("end", 0)))
+            lines.append(f"[{start}–{end}] {speaker}: {text}")
+
+        if not lines:
+            raise ValueError("No transcript text available for this meeting")
+
+        transcript = "\n".join(lines)
+        format_rule = (
+            "Write the report as clean Markdown (headings, bullets, bold where useful)."
+            if fmt == "md"
+            else "Write the report as plain text only — no Markdown syntax."
+        )
+        prompt = (
+            "You write meeting reports from a full transcript.\n"
+            "Use only the transcript below. Do not invent facts that are not supported.\n"
+            f"{format_rule}\n"
+            "Follow the user's report request as closely as possible.\n"
+            "Return only the report body — no preamble like 'Here is the report'.\n\n"
+            f"Recording: {filename or 'unknown'}\n"
+            f"User report request:\n{instruction}\n\n"
+            f"Full transcript:\n{transcript}"
+        )
+
+        max_tokens = int(os.getenv("RAG_REPORT_MAX_TOKENS", "2048"))
+        response = _chat_completion(
+            model=self.chat_model,
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=max_tokens,
+            temperature=0.3,
+            retries=3,
+        )
+        content = (response.choices[0].message.content or "").strip()
+        if not content:
+            raise RuntimeError("LLM returned an empty report")
+        return content
 
 
 # Spelling used by the application layer; keep MeetingRAG for existing callers.

@@ -140,9 +140,12 @@
   #chatQuestion { flex:1; min-width:0; padding:9px 10px; }
   .row-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
   .row-head h3 { margin:0; flex:1; min-width:120px; }
+  .toolbar-actions {
+    display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; margin-left:auto;
+  }
   .export-box {
     display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;
-    margin-left:auto; padding:6px 10px;
+    padding:6px 10px;
     border:1px solid var(--line); border-radius:8px; background:#11141a;
   }
   .export-box .export-label {
@@ -151,13 +154,44 @@
   }
   button.secondary { background:#242a36; border-color:#3a4354; }
   button.secondary:hover { border-color:#5a6578; }
-  #reportPanel pre {
-    white-space:pre-wrap; overflow-wrap:anywhere; margin:0;
-    font:13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    color:var(--text); max-height:480px; overflow:auto;
-    background:#11141a; border:1px solid var(--line); border-radius:8px; padding:12px 14px;
+  .spinner {
+    width:14px; height:14px; flex:none;
+    border:2px solid rgba(138,144,160,.35);
+    border-top-color:#4f8cff;
+    border-radius:50%;
+    animation:spin .7s linear infinite;
   }
-  .report-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .modal-backdrop {
+    position:fixed; inset:0; z-index:50;
+    background:rgba(0,0,0,.55);
+    display:flex; align-items:center; justify-content:center;
+    padding:24px;
+  }
+  .modal-backdrop[hidden] { display:none !important; }
+  .modal {
+    width:min(520px, 100%);
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:18px 18px 16px;
+    box-shadow:0 16px 48px rgba(0,0,0,.45);
+  }
+  .modal h3 { margin:0 0 6px; font-size:16px; }
+  .modal .hint { color:var(--muted); font-size:13px; margin:0 0 12px; }
+  .modal textarea {
+    width:100%; min-height:110px; resize:vertical;
+    background:#11141a; color:var(--text);
+    border:1px solid var(--line); border-radius:8px;
+    padding:10px 12px; font:inherit; margin-bottom:12px;
+  }
+  .modal textarea:focus { outline:none; border-color:#4f8cff; }
+  .modal-row { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:14px; color:var(--muted); font-size:13px; }
+  .modal-row label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; color:var(--text); }
+  .modal-actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+  .modal-error { color:#ff9fb2; font-size:13px; margin:0 0 10px; min-height:1.2em; }
+  .modal-status { display:inline-flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; margin-right:auto; }
 </style>
 </head>
 <body>
@@ -203,6 +237,26 @@
 
   </div>
 </main>
+
+<div class="modal-backdrop" id="reportModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+    <h3 id="reportModalTitle">Generate report</h3>
+    <p class="hint">Describe the report you want. The model gets the full transcript (all speakers) and writes a downloadable file.</p>
+    <textarea id="reportInstruction" placeholder="e.g. Summarize the meeting in 2 sentences, then list action items."></textarea>
+    <div class="modal-row">
+      <span>Format:</span>
+      <label><input type="radio" name="reportFormat" value="md" checked> Markdown (.md)</label>
+      <label><input type="radio" name="reportFormat" value="txt"> Plain text (.txt)</label>
+    </div>
+    <p class="modal-error" id="reportError"></p>
+    <div class="modal-actions">
+      <span class="modal-status" id="reportStatus" hidden></span>
+      <button type="button" class="secondary" id="reportCancel">Cancel</button>
+      <button type="button" id="reportGenerate">Generate &amp; download</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const COLORS = ['#4f8cff', '#ff8c42', '#3ecf8e', '#c77dff', '#ffd166', '#4dd4e0', '#f472b6', '#a3e635'];
 const $ = id => document.getElementById(id);
@@ -556,17 +610,21 @@ function renderTranscript() {
   $('transcript').hidden = false;
   $('transcript').innerHTML = `<div class="row-head">
     <h3>Transkrypcja</h3>
-    <div class="export-box" title="Pobierz transkrypcję">
-      <span class="export-label">Export</span>
-      <button type="button" class="secondary" id="dlTxt">TXT</button>
-      <button type="button" class="secondary" id="dlCsv">CSV</button>
-      <button type="button" class="secondary" id="dlJson">JSON</button>
+    <div class="toolbar-actions">
+      <button type="button" class="secondary" id="openReport" title="Ask the LLM for a custom report from the full transcript">Report</button>
+      <div class="export-box" title="Download transcript">
+        <span class="export-label">Export</span>
+        <button type="button" class="secondary" id="dlTxt">TXT</button>
+        <button type="button" class="secondary" id="dlCsv">CSV</button>
+        <button type="button" class="secondary" id="dlJson">JSON</button>
+      </div>
     </div>
   </div>${html}`;
   $('transcript').querySelectorAll('.utt').forEach(el => el.onclick = () => play(+el.dataset.id));
   $('dlTxt').onclick = () => downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
   $('dlCsv').onclick = () => downloadBlob(`${reportBaseName()}_transcript.csv`, 'text/csv;charset=utf-8', buildReportCsv());
   $('dlJson').onclick = () => downloadBlob(`${reportBaseName()}_transcript.json`, 'application/json;charset=utf-8', buildReportJson());
+  $('openReport').onclick = openReportModal;
 }
 
 function play(id) {
@@ -646,10 +704,74 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
+function openReportModal() {
+  if (!meetingId || !result) return;
+  $('reportError').textContent = '';
+  $('reportStatus').hidden = true;
+  $('reportStatus').textContent = '';
+  $('reportGenerate').disabled = false;
+  $('reportCancel').disabled = false;
+  $('reportModal').hidden = false;
+  $('reportInstruction').focus();
+}
+
+function closeReportModal() {
+  // Allow closing even after an error; only block while the request is in flight
+  // if Cancel was explicitly disabled for that window.
+  if ($('reportCancel').disabled) return;
+  $('reportModal').hidden = true;
+}
+
+async function generateReport() {
+  if (!meetingId) return;
+  const instruction = $('reportInstruction').value.trim();
+  if (!instruction) {
+    $('reportError').textContent = 'Describe what kind of report you want.';
+    return;
+  }
+  const format = document.querySelector('input[name="reportFormat"]:checked')?.value || 'md';
+  $('reportError').textContent = '';
+  $('reportGenerate').disabled = true;
+  $('reportCancel').disabled = true;
+  $('reportStatus').hidden = false;
+  $('reportStatus').innerHTML = `<span class="spinner" aria-hidden="true"></span><span>Generating report…</span>`;
+  try {
+    await syncAliases();
+    const resp = await fetch(`/meetings/${encodeURIComponent(meetingId)}/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instruction, format }),
+    });
+    const body = await resp.json();
+    if (!resp.ok) {
+      const d = body.detail;
+      throw new Error(typeof d === 'string' ? d : (d ? JSON.stringify(d) : resp.statusText));
+    }
+    const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+    downloadBlob(body.filename || `${reportBaseName()}_report.${format}`, mime, body.content || '');
+    $('reportGenerate').disabled = false;
+    $('reportCancel').disabled = false;
+    $('reportModal').hidden = true;
+  } catch (e) {
+    $('reportError').textContent = e.message || String(e);
+    $('reportGenerate').disabled = false;
+    $('reportCancel').disabled = false;
+    $('reportStatus').hidden = true;
+  }
+}
+
 $('go').onclick = run;
 $('playOriginal').onclick = () => setAudioSource('original');
 $('playDenoised').onclick = () => setAudioSource('denoised');
 $('chatForm').addEventListener('submit', askQuestion);
+$('reportCancel').onclick = closeReportModal;
+$('reportGenerate').onclick = generateReport;
+$('reportModal').addEventListener('click', e => {
+  if (e.target === $('reportModal')) closeReportModal();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('reportModal').hidden) closeReportModal();
+});
 requestAnimationFrame(tick);
 </script>
 </body>
