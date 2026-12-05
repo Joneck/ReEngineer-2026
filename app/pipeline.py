@@ -18,6 +18,9 @@ HALLUCINATION_MAX_SEC = 2.5
 QUIET_REL_DB = -12.0
 VERY_QUIET_REL_DB = -20.0
 NOISE_MAX_SEC = 2.0
+# Show amber timeline bands / dim transcript when uncertainty >= this.
+UNCERTAINTY_SHOW_THRESHOLD = 0.35
+WEAK_ASSIGN_RATIO = 0.3
 
 
 def _intersection(a_start: float, a_end: float, b_start: float, b_end: float) -> float:
@@ -109,6 +112,106 @@ def _flags(u: dict) -> list[str]:
     if u.get("unassigned"):
         flags.append("no_diarization_match")
     return flags
+
+
+def _annotate_uncertainty(utterances: list[dict]) -> None:
+    """Heuristic trust score from existing flags / loudness / diar↔ASR fit.
+
+    Not a model confidence — aggregates known failure modes for UI warnings.
+    """
+    for u in utterances:
+        score = 0.0
+        reasons: list[str] = []
+        flags = set(u.get("flags") or [])
+        length = max(0.0, float(u["end"]) - float(u["start"]))
+
+        if "possible_hallucination" in flags:
+            score += 0.45
+            reasons.append("possible_hallucination")
+        if "no_speech_recognized" in flags:
+            score += 0.40
+            reasons.append("no_speech_recognized")
+        if "no_diarization_match" in flags or u.get("unassigned"):
+            score += 0.35
+            reasons.append("no_diarization_match")
+        if "likely_noise" in flags:
+            score += 0.30
+            reasons.append("likely_noise")
+        if "very_quiet" in flags:
+            score += 0.25
+            reasons.append("very_quiet")
+        if "too_short_for_asr" in flags:
+            score += 0.15
+            reasons.append("too_short_for_asr")
+
+        ov_ratio = float(u.get("overlap_ratio") or 0.0)
+        if ov_ratio > 0:
+            score += min(0.35, ov_ratio * 0.5)
+            reasons.append("overlap")
+
+        assign = float(u.get("assign_overlap_sec") or 0.0)
+        if length >= 0.4 and assign / length < WEAK_ASSIGN_RATIO and not u.get("unassigned"):
+            score += 0.20
+            reasons.append("weak_diar_asr_fit")
+
+        score = round(min(1.0, score), 3)
+        # unique reasons, stable order
+        seen = set()
+        uniq = []
+        for r in reasons:
+            if r not in seen:
+                seen.add(r)
+                uniq.append(r)
+        u["uncertainty"] = score
+        u["uncertainty_reasons"] = uniq
+        u["low_trust"] = score >= UNCERTAINTY_SHOW_THRESHOLD
+
+
+def _uncertain_regions(utterances: list[dict]) -> list[dict]:
+    """Merge overlapping low-trust utterances into timeline bands."""
+    items = sorted(
+        (u for u in utterances if u.get("low_trust")),
+        key=lambda u: (u["start"], u["end"]),
+    )
+    if not items:
+        return []
+
+    regions: list[dict] = []
+    cur_start = items[0]["start"]
+    cur_end = items[0]["end"]
+    cur_ids = [items[0]["id"]]
+    cur_score = float(items[0].get("uncertainty") or 0)
+    cur_reasons = list(items[0].get("uncertainty_reasons") or [])
+
+    for u in items[1:]:
+        if u["start"] <= cur_end + 0.15:
+            cur_end = max(cur_end, u["end"])
+            cur_ids.append(u["id"])
+            cur_score = max(cur_score, float(u.get("uncertainty") or 0))
+            for r in u.get("uncertainty_reasons") or []:
+                if r not in cur_reasons:
+                    cur_reasons.append(r)
+        else:
+            regions.append({
+                "start": round(cur_start, 3),
+                "end": round(cur_end, 3),
+                "uncertainty": round(cur_score, 3),
+                "utterance_ids": cur_ids,
+                "reasons": cur_reasons,
+            })
+            cur_start, cur_end = u["start"], u["end"]
+            cur_ids = [u["id"]]
+            cur_score = float(u.get("uncertainty") or 0)
+            cur_reasons = list(u.get("uncertainty_reasons") or [])
+
+    regions.append({
+        "start": round(cur_start, 3),
+        "end": round(cur_end, 3),
+        "uncertainty": round(cur_score, 3),
+        "utterance_ids": cur_ids,
+        "reasons": cur_reasons,
+    })
+    return regions
 
 
 def _speaker_for_segment(seg: dict, turns: list[dict]) -> tuple[str | None, float]:
@@ -220,8 +323,11 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
     groups = _assign_groups(utterances)
     for u in utterances:
         u["flags"] = _flags(u)
+    _annotate_uncertainty(utterances)
+    uncertain = _uncertain_regions(utterances)
 
     overlap_total = sum(o["end"] - o["start"] for o in diar["overlaps"])
+    low_trust_n = sum(1 for u in utterances if u.get("low_trust"))
     return {
         "duration_sec": round(total, 3),
         "language": language,
@@ -237,6 +343,13 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
         "pcm": pcm,  # for export quality metrics; stripped before HTTP response
         "whisper_log": wlog,
         "full_transcript": transcript["text"] or "",
+        "uncertain_regions": uncertain,
+        "uncertainty": {
+            "threshold": UNCERTAINTY_SHOW_THRESHOLD,
+            "low_trust_utterances": low_trust_n,
+            "region_count": len(uncertain),
+            "note": "Heuristic warnings from loudness / overlap / ASR-diar fit — not model confidence",
+        },
         "processing": {
             "diarization_sec": round(diarization_sec, 2),
             "asr_sec": round(asr_sec, 2),
