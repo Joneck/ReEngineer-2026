@@ -1,0 +1,277 @@
+# def ask_question(query, corpus):
+#     relevance_treshold = 0.5
+#     tokenized_corpus = [fragment.split(" ") for fragment in corpus]
+
+#     bm25 = BM25Okapi(tokenized_corpus)
+
+#     tokenized_query = query.split(" ")
+
+#     scores = bm25.get_scores(tokenized_query)
+#     # get relevant with bm25
+#     # there is some treshold that has to be reached to count answer as relevant
+
+#     # use relevant fragments with question and model
+
+#     # how to handle summarization
+#     return scores
+
+# if __name__ == "__main__":
+#     print(ask_question("needle", ['needle in a haystack', 'pin', 'pointy', 'okapi', 'tall horse', 'zebra', 'giraffe']))
+
+import re
+from pathlib import Path
+from typing import Any
+import chromadb
+from openai import OpenAI
+from sentence_transformers import SentenceTransformer
+
+
+def _format_ts(seconds: float) -> str:
+    total_sec = max(0, int(seconds))
+    mins, secs = divmod(total_sec, 60)
+    return f"{mins:02d}:{secs:02d}"
+
+
+class MeetingRAG:
+    def __init__(
+        self,
+        persist_dir: str = "rag_hf_db",
+        collection_name: str = "meetings",
+        # hf_embed_model: str = "BAAI/bge-m3",
+        hf_embed_model: str = "all-MiniLM-L6-v2",
+        chat_model: str = "qwen3:8b",
+    ):
+        self.encoder = SentenceTransformer(hf_embed_model)
+        self.chat_model = chat_model
+
+        Path(persist_dir).mkdir(parents=True, exist_ok=True)
+        self.client = chromadb.PersistentClient(path=persist_dir)
+        self.collection = self.client.get_or_create_collection(name=collection_name)
+
+    def _embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = self.encoder.encode(texts, normalize_embeddings=True)
+        return vectors.tolist()
+
+    def add_transcript(self, meeting_id: str, segments: list[dict[str, Any]]) -> int:
+        valid_segments: list[dict[str, Any]] = []
+        for idx, seg in enumerate(segments):
+            text = str(seg.get("text", "")).strip()
+            if not text:
+                continue
+            seg_id = seg.get("id", idx)
+            valid_segments.append(
+                {
+                    "doc_id": f"{meeting_id}_seg_{seg_id}",
+                    "segment_id": seg_id,
+                    "start": float(seg.get("start", 0.0)),
+                    "end": float(seg.get("end", 0.0)),
+                    "text": text,
+                }
+            )
+
+        if not valid_segments:
+            return 0
+
+        texts = [s["text"] for s in valid_segments]
+        embeddings = self._embed(texts)
+        ids = [s["doc_id"] for s in valid_segments]
+        metadatas = [
+            {
+                "meeting_id": meeting_id,
+                "segment_id": s["segment_id"],
+                "start": s["start"],
+                "end": s["end"],
+            }
+            for s in valid_segments
+        ]
+
+        self.collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            documents=texts,
+            metadatas=metadatas,
+        )
+        return len(valid_segments)
+
+    def ask(self, question: str, n_results: int = 6, meeting_id: str | None = None) -> tuple[str, list[str], list[dict]]:
+        query_embedding = self._embed([question])[0]
+        where_filter = {"meeting_id": meeting_id} if meeting_id else None
+
+        results = self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=n_results,
+            where=where_filter,
+        )
+
+        docs = results.get("documents", [[]])[0]
+        metas = results.get("metadatas", [[]])[0]
+        if not docs:
+            return "Relevant information not found.", [], []
+
+        context_parts = []
+        for doc, meta in zip(docs, metas):
+            m_id = meta.get("segment_id", "nieznane")
+            ts_range = f"{_format_ts(meta.get('start', 0))} - {_format_ts(meta.get('end', 0))}"
+            context_parts.append(f"[segment: {m_id} | time: {ts_range}]\n{doc}")
+
+        context = "\n\n---\n\n".join(context_parts)
+        prompt = (
+            "Answer only using following fragments of transcripts.\n"
+            "If in the context there is not answer just write it.\n"
+            "Answer and provide the exact quote, time stamps and segment id.\n\n"
+            f"Context:\n{context}\n\n"
+            f"Question:\n{question}"
+        )
+
+        print(prompt)
+
+        client = OpenAI(
+            base_url="https://shower-disco-fraction-hunting.trycloudflare.com/v1",
+            api_key="reengineer",
+            timeout=110.0,
+            max_retries=0,
+        )
+        response = client.chat.completions.create(
+            model="gpt-oss-local",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=256,
+            temperature=0.2,
+            stream=False,
+        )
+
+        content = response.choices[0].message.content or ""
+        cited_ids = set(re.findall(r"segment:\s*([^\|\]]+)", content, flags=re.IGNORECASE))
+        cited_ids = {cid.strip() for cid in cited_ids}
+
+        cited_docs = []
+        cited_metas = []
+        for doc, meta in zip(docs, metas):
+            seg_id_str = str(meta.get("segment_id", "")).strip()
+            if (cited_ids and seg_id_str in cited_ids) or (not cited_ids and doc.strip() and doc.strip() in content):
+                cited_docs.append(doc)
+                cited_metas.append(meta)
+
+        return content, cited_docs, cited_metas
+
+if __name__ == "__main__":
+    rag = MeetingRAG()
+
+    segments = [
+        {
+        "id": 0,
+        "start": 0,
+        "end": 0.92,
+        "text": "which you probably already know."
+        },
+        {
+        "id": 1,
+        "start": 2.06,
+        "end": 6.98,
+        "text": "We want it to be original, something that people haven't thought of,"
+        },
+        {
+        "id": 2,
+        "start": 7.02,
+        "end": 8.06,
+        "text": "it's not out in the shops."
+        },
+        {
+        "id": 3,
+        "start": 9.38,
+        "end": 14.82,
+        "text": "Trendy, appealing to a wide market, but not a hunk of metal."
+        },
+        {
+        "id": 4,
+        "start": 15.56,
+        "end": 20.12,
+        "text": "And user-friendly, grannies to kids, maybe even pooches,"
+        },
+        {
+        "id": 5,
+        "start": 20.2,
+        "end": 21.02,
+        "text": "should be able to use it."
+        },
+        {
+        "id": 6,
+        "start": 22.8,
+        "end": 23.16,
+        "text": "Okay."
+        },
+        {
+        "id": 7,
+        "start": 24.14,
+        "end": 25.96,
+        "text": "First is the functional design."
+        },
+        {
+        "id": 8,
+        "start": 26.74,
+        "end": 28.96,
+        "text": "This is where we all go off and do our individual work."
+        },
+        {
+        "id": 9,
+        "start": 30,
+        "end": 33.34,
+        "text": "what needs need to be fulfilled by the product,"
+        },
+        {
+        "id": 10,
+        "start": 34.06,
+        "end": 36.02,
+        "text": "what effect the product has to have,"
+        },
+        {
+        "id": 11,
+        "start": 36.68,
+        "end": 38.6,
+        "text": "and how it's actually going to do that."
+        },
+        {
+        "id": 12,
+        "start": 39.76,
+        "end": 43.94,
+        "text": "Conceptual design, what we're thinking, how it's going to go,"
+        },
+        {
+        "id": 13,
+        "start": 44.28,
+        "end": 45.46,
+        "text": "and then the detailed design,"
+        },
+        {
+        "id": 14,
+        "start": 45.56,
+        "end": 47.76,
+        "text": "how we're actually going to put it into practice and make it work."
+        },
+        {
+        "id": 15,
+        "start": 50.36,
+        "end": 51.58,
+        "text": "Okay, right."
+        },
+        {
+        "id": 16,
+        "start": 51.88,
+        "end": 53.84,
+        "text": "We're going to practice with the pens"
+        },
+        {
+        "id": 17,
+        "start": 53.84,
+        "end": 58.18,
+        "text": "and draw our favourite animal on the whiteboard."
+        },
+        {
+        "id": 18,
+        "start": 58.18,
+        "end": 59.04,
+        "text": "I'll go first."
+        }
+    ]
+
+    rag.add_transcript(meeting_id="111", segments=segments)
+    print(rag.ask("Where are they going to draw?", meeting_id="111"))
