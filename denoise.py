@@ -15,7 +15,7 @@ class Denoise:
         if not input_path.is_file():
             raise FileNotFoundError(f"Nie znaleziono pliku wejściowego: {input_path}")
 
-        with NamedTemporaryFile(suffix=".wav", delete=False) as tmp_file:
+        with NamedTemporaryFile(dir=self.temp_dir, suffix=".wav", delete=False) as tmp_file:
             output_path = Path(tmp_file)
             # 2. Wczytanie audio z dopasowaniem sample rate do modelu
         noisy_audio, _ = load_audio(str(input_path), sr=self.df_state.sr())
