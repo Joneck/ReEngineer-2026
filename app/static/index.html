@@ -20,16 +20,29 @@
   audio { width:100%; margin-top:8px; }
 
   .timeline { position:relative; }
-  .lane { display:flex; align-items:center; height:30px; }
-  .lane-label { width:110px; flex:none; font-size:12px; font-weight:600; }
-  .track { position:relative; flex:1; height:22px; background:#11141a; border-radius:4px; }
-  .block { position:absolute; top:2px; bottom:2px; border-radius:3px; cursor:pointer; opacity:.85; }
+  .lane { display:flex; align-items:center; gap:10px; min-height:52px; margin-bottom:8px; }
+  .lane-label {
+    width:168px; flex:none; display:flex; flex-direction:column; gap:3px;
+    padding:0; justify-content:center;
+  }
+  .lane-label input.spk-rename {
+    width:100%; padding:6px 8px; font-size:12px; font-weight:600; line-height:1.2;
+    border:1px solid var(--line); border-radius:6px; background:#11141a;
+  }
+  .lane-label input.spk-rename:focus { border-color:#4f8cff; outline:none; }
+  .lane-label .spk-id {
+    display:block; font-size:10px; font-weight:400; color:var(--muted);
+    line-height:1.2; padding-left:2px; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis;
+  }
+  .track { position:relative; flex:1; height:28px; background:#11141a; border-radius:4px; }
+  .block { position:absolute; top:3px; bottom:3px; border-radius:3px; cursor:pointer; opacity:.85; }
   .block:hover { opacity:1; outline:1px solid #fff; }
   .block.overlap { background-image:repeating-linear-gradient(45deg, transparent 0 4px, rgba(0,0,0,.35) 4px 8px); }
-  .bands { position:absolute; top:0; bottom:20px; left:110px; right:0; pointer-events:none; }
+  .bands { position:absolute; top:0; bottom:20px; left:178px; right:0; pointer-events:none; }
   .band { position:absolute; top:0; bottom:0; background:var(--overlap); border-left:1px solid var(--overlap-border); border-right:1px solid var(--overlap-border); }
   .playhead { position:absolute; top:0; bottom:0; width:2px; background:#fff; left:0; display:none; }
-  .axis { position:relative; margin-left:110px; height:20px; color:var(--muted); font-size:11px; }
+  .axis { position:relative; margin-left:178px; height:20px; color:var(--muted); font-size:11px; }
   .axis span { position:absolute; transform:translateX(-50%); top:4px; }
   .legend { color:var(--muted); font-size:12px; margin-top:8px; }
   .legend i { display:inline-block; width:14px; height:10px; background:var(--overlap); border:1px solid var(--overlap-border); vertical-align:middle; margin-right:4px; }
@@ -71,7 +84,7 @@
   <div class="panel" id="summary" hidden></div>
   <div class="panel" id="timelinePanel" hidden>
     <div class="timeline" id="timeline"></div>
-    <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać</div>
+    <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać · nazwa z lewej to tylko etykieta (nie zmienia analizy)</div>
     <audio id="audio" controls></audio>
   </div>
   <div class="panel" id="transcript" hidden></div>
@@ -89,15 +102,64 @@ const COLORS = ['#4f8cff', '#ff8c42', '#3ecf8e', '#c77dff', '#ffd166', '#4dd4e0'
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 let result = null, stopAt = null, colorOf = {}, meetingId = null;
+// Display-only map. Never mutate result.utterances[].speaker / analysis IDs.
+let speakerAliases = {};
+let syncTimer = null;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const pct = t => `${(100 * t / result.duration_sec).toFixed(3)}%`;
+const displayName = id => {
+  const a = (speakerAliases[id] || '').trim();
+  return a || id;
+};
+const namesList = ids => ids.map(displayName).join(' + ');
 
 function getAudio() {
   const f = $('file').files[0];
   if (!f) throw new Error('Wybierz plik audio');
   return { blob: f, name: f.name };
+}
+
+function initAliases(speakers, fromServer) {
+  speakerAliases = {};
+  for (const s of speakers || []) {
+    const key = String(s);
+    const server = fromServer && fromServer[key];
+    speakerAliases[key] = (server && String(server).trim()) || key;
+  }
+}
+
+async function syncAliases() {
+  if (!meetingId) return;
+  try {
+    await fetch(`/meetings/${encodeURIComponent(meetingId)}/speakers`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aliases: speakerAliases }),
+    });
+  } catch (_) { /* keep local labels if sync fails */ }
+}
+
+function scheduleSyncAliases() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncAliases, 250);
+}
+
+function onAliasEdit(speakerId, value, commit) {
+  const next = (value || '').trim() || speakerId;
+  if (speakerAliases[speakerId] === next && !commit) return;
+  speakerAliases[speakerId] = next;
+  // Re-render labels only — do not touch result.utterances / speakers IDs.
+  renderTranscript();
+  const bands = $('timeline')?.querySelectorAll('.band');
+  if (bands && result) {
+    result.overlaps.forEach((o, i) => {
+      if (bands[i]) bands[i].title = namesList(o.speakers);
+    });
+  }
+  scheduleSyncAliases();
+  if (commit) syncAliases();
 }
 
 async function run() {
@@ -121,6 +183,7 @@ async function run() {
     }
     result = body;
     meetingId = body.meeting_id;
+    initAliases(body.speakers, body.speaker_aliases);
     $('chatMessages').replaceChildren();
     $('chatPanel').hidden = !meetingId;
     render();
@@ -162,16 +225,32 @@ function renderTimeline() {
       `<div class="block ${u.flags.includes('overlap') ? 'overlap' : ''}" data-id="${u.id}"
         style="left:${pct(u.start)};width:${pct(u.end - u.start)};background:${colorOf[s]}"
         title="${fmt(u.start)}–${fmt(u.end)} ${esc(u.text || '')}"></div>`).join('');
-    return `<div class="lane"><div class="lane-label" style="color:${colorOf[s]}">${esc(s)}</div><div class="track">${blocks}</div></div>`;
+    return `<div class="lane">
+      <div class="lane-label" style="color:${colorOf[s]}">
+        <input class="spk-rename" type="text" data-speaker="${esc(s)}" value="${esc(displayName(s))}"
+          style="color:${colorOf[s]}" aria-label="Etykieta ${esc(s)}" title="Tylko etykieta — nie zmienia analizy kto mówi">
+        <span class="spk-id">${esc(s)}</span>
+      </div>
+      <div class="track">${blocks}</div>
+    </div>`;
   }).join('');
   const bands = result.overlaps.map(o =>
-    `<div class="band" style="left:${pct(o.start)};width:${pct(o.end - o.start)}" title="${o.speakers.join(' + ')}"></div>`).join('');
+    `<div class="band" style="left:${pct(o.start)};width:${pct(o.end - o.start)}" title="${esc(namesList(o.speakers))}"></div>`).join('');
   const step = result.duration_sec > 120 ? 30 : 5;
   let ticks = '';
   for (let t = 0; t <= result.duration_sec; t += step) ticks += `<span style="left:${pct(t)}">${fmt(t)}</span>`;
   $('timelinePanel').hidden = false;
   $('timeline').innerHTML = `${lanes}<div class="axis">${ticks}</div><div class="bands">${bands}<div class="playhead" id="playhead"></div></div>`;
   $('timeline').querySelectorAll('.block').forEach(el => el.onclick = () => play(+el.dataset.id));
+  $('timeline').querySelectorAll('input.spk-rename').forEach(inp => {
+    const sid = inp.dataset.speaker;
+    inp.addEventListener('input', () => onAliasEdit(sid, inp.value, false));
+    inp.addEventListener('change', () => onAliasEdit(sid, inp.value, true));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    });
+    inp.addEventListener('click', e => e.stopPropagation());
+  });
 }
 
 function uttHtml(u, showSpeaker = true) {
@@ -185,11 +264,12 @@ function uttHtml(u, showSpeaker = true) {
   } else {
     text = esc(u.text);
   }
-  let flag = u.overlap_ratio > 0 ? `<span class="flag">nakładanie ${Math.round(u.overlap_ratio * 100)}%${u.overlap_with.length ? ' z ' + u.overlap_with.join(', ') : ''}</span>` : '';
+  const withNames = (u.overlap_with || []).map(displayName).join(', ');
+  let flag = u.overlap_ratio > 0 ? `<span class="flag">nakładanie ${Math.round(u.overlap_ratio * 100)}%${withNames ? ' z ' + withNames : ''}</span>` : '';
   if (u.flags.includes('likely_noise')) flag += `<span class="flag">delikatny odgłos / szum</span>`;
   if (u.flags.includes('possible_hallucination')) flag += `<span class="flag">możliwe zmyślenie ASR</span>`;
   if (u.flags.includes('very_quiet')) flag += `<span class="flag">bardzo cichy</span>`;
-  const spk = showSpeaker ? `<span class="spk" style="color:${colorOf[u.speaker]}">${esc(u.speaker)}:</span>` : '';
+  const spk = showSpeaker ? `<span class="spk" style="color:${colorOf[u.speaker]}">${esc(displayName(u.speaker))}:</span>` : '';
   return `<div class="utt" data-id="${u.id}"><span class="dash">–</span><span class="time">[${fmt(u.start)}–${fmt(u.end)}]</span>${spk}<span class="text">${text}${flag}</span></div>`;
 }
 
@@ -199,11 +279,11 @@ function renderTranscript() {
     const items = g.utterance_ids.map(id => byId[id]).sort((a, b) => a.start - b.start);
     if (!g.simultaneous) return items.map(u => uttHtml(u)).join('');
     const cols = g.speakers.map(s => `<div class="col" style="border-color:${colorOf[s]}">
-        <div class="col-title" style="color:${colorOf[s]}">${esc(s)}</div>
+        <div class="col-title" style="color:${colorOf[s]}">${esc(displayName(s))}</div>
         ${items.filter(u => u.speaker === s).map(u => uttHtml(u, false)).join('')}
       </div>`).join('');
     return `<div class="group">
-      <div class="group-head">Kilka osób mówi jednocześnie · ${fmt(g.start)}–${fmt(g.end)} · ${g.speakers.join(' + ')}</div>
+      <div class="group-head">Kilka osób mówi jednocześnie · ${fmt(g.start)}–${fmt(g.end)} · ${esc(namesList(g.speakers))}</div>
       <div class="cols" style="grid-template-columns:repeat(${g.speakers.length}, minmax(0, 1fr))">${cols}</div>
     </div>`;
   }).join('');
@@ -229,7 +309,8 @@ function appendChatMessage(role, text, evidence = []) {
     for (const item of evidence) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = `${item.speaker} · ${fmt(item.start)}–${fmt(item.end)}`;
+      const label = item.speaker_display || displayName(item.speaker) || item.speaker;
+      button.textContent = `${label} · ${fmt(item.start)}–${fmt(item.end)}`;
       button.title = item.text;
       button.onclick = () => {
         audio.currentTime = Math.max(0, item.start);
@@ -257,6 +338,7 @@ async function askQuestion(event) {
   pending.textContent = 'Szukam w transkrypcji…';
   $('chatMessages').append(pending);
   try {
+    await syncAliases();
     const resp = await fetch(`/meetings/${encodeURIComponent(meetingId)}/ask`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question })

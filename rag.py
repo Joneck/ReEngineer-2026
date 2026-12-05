@@ -106,7 +106,24 @@ class MeetingRAG:
     def addTranscription(self, meeting_id: str, segments: list[dict[str, Any]]) -> int:
         return self.add_transcript(meeting_id, segments)
 
-    def ask(self, question: str, n_results: int = 6, meeting_id: str | None = None) -> tuple[str, list[str], list[dict]]:
+    @staticmethod
+    def _speaker_label(speaker_id: str, aliases: dict[str, str] | None) -> str:
+        """Display label for prompts only — does not change stored speaker IDs."""
+        raw = str(speaker_id or "UNKNOWN")
+        alias = (aliases or {}).get(raw, "").strip()
+        if alias and alias != raw:
+            return f"{alias} ({raw})"
+        return raw
+
+    def ask(
+        self,
+        question: str,
+        n_results: int = 6,
+        meeting_id: str | None = None,
+        speaker_aliases: dict[str, str] | None = None,
+    ) -> tuple[str, list[str], list[dict]]:
+        # Retrieval stays unfiltered by speaker (questions "about" a person need others' turns).
+        # Aliases are prompt-only: no re-embed, no Chroma metadata rewrite.
         query_embedding = self._embed([question])[0]
         where_filter = {"meeting_id": meeting_id} if meeting_id else None
 
@@ -131,20 +148,41 @@ class MeetingRAG:
         if not docs:
             return "Nie ma wystarczających informacji w transkrypcji.", [], []
 
+        aliases = {
+            str(k): str(v).strip()
+            for k, v in (speaker_aliases or {}).items()
+            if str(v).strip()
+        }
         context_parts = []
         for doc, meta in zip(docs, metas):
             m_id = meta.get("segment_id", "nieznane")
             ts_range = f"{_format_ts(meta.get('start', 0))} - {_format_ts(meta.get('end', 0))}"
-            speaker = meta.get("speaker", "UNKNOWN")
+            speaker = self._speaker_label(meta.get("speaker", "UNKNOWN"), aliases)
             context_parts.append(f"[segment: {m_id} | speaker: {speaker} | time: {ts_range}]\n{doc}")
 
         context = "\n\n---\n\n".join(context_parts)
+        alias_lines = [
+            f"- {sid} = {name}"
+            for sid, name in aliases.items()
+            if name and name != sid
+        ]
+        alias_block = ""
+        if alias_lines:
+            alias_block = (
+                "Speaker aliases (display names only; analysis IDs are unchanged):\n"
+                + "\n".join(alias_lines)
+                + "\n"
+                "When the user refers to a person by alias, map that name to the speaker ID. "
+                "Do not assume mentioning a name means only that speaker's turns matter — "
+                "others may talk about them.\n\n"
+            )
         prompt = (
             "Answer only using following fragments of transcripts.\n"
             "If the context does not contain enough evidence, say that the transcript does not provide enough information. "
             "Do not use outside knowledge or guess.\n"
             "For every factual claim, cite supporting source IDs exactly as [segment: ID]. "
-            "Include speaker and timestamp when available.\n\n"
+            "Include speaker and timestamp when available. Prefer display names from aliases when referring to speakers.\n\n"
+            f"{alias_block}"
             f"Context:\n{context}\n\n"
             f"Question:\n{question}"
         )

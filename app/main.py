@@ -17,10 +17,16 @@ EVAL_OUT_DIR = Path(os.getenv("EVAL_OUT_DIR", Path(__file__).resolve().parent.pa
 
 app = FastAPI(title="RE:HEAR")
 meeting_rags: dict[str, MeetingRag] = {}
+# Display-only labels. Never rewrite utterances / diarization / eval / Chroma speaker IDs.
+meeting_aliases: dict[str, dict[str, str]] = {}
 
 
 class AskRequest(BaseModel):
     question: str
+
+
+class SpeakerAliasesRequest(BaseModel):
+    aliases: dict[str, str]
 
 
 def _create_meeting_rag() -> tuple[str, MeetingRag]:
@@ -30,7 +36,29 @@ def _create_meeting_rag() -> tuple[str, MeetingRag]:
     except Exception as e:
         raise HTTPException(503, f"RAG initialization failed: {e}") from e
     meeting_rags[meeting_id] = rag
+    meeting_aliases[meeting_id] = {}
     return meeting_id, rag
+
+
+def _normalize_aliases(raw: dict[str, str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for sid, name in raw.items():
+        key = str(sid).strip()
+        if not key:
+            continue
+        val = str(name).strip()
+        out[key] = val or key
+    return out
+
+
+def _display_speaker(speaker_id: str, aliases: dict[str, str]) -> str:
+    alias = aliases.get(speaker_id, "").strip()
+    return alias if alias else speaker_id
+
+
+def _drop_meeting(meeting_id: str) -> None:
+    meeting_rags.pop(meeting_id, None)
+    meeting_aliases.pop(meeting_id, None)
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -87,17 +115,22 @@ def transcribe(
     try:
         result = asr.transcribe(data, language=language, audio_mode=audio_mode)
     except ValueError as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except asr.ASRError as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(502, str(e)) from e
     try:
         meeting_rag.addTranscription(meeting_id, result.get("segments", []))
     except Exception as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(503, f"Could not index transcript: {e}") from e
-    return {"filename": file.filename, "meeting_id": meeting_id, **result}
+    return {
+        "filename": file.filename,
+        "meeting_id": meeting_id,
+        "speaker_aliases": meeting_aliases[meeting_id],
+        **result,
+    }
 
 
 @app.post("/analyze")
@@ -114,32 +147,53 @@ def analyze(
     try:
         result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers)
     except ValueError as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except diarization.DiarizationError as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(503, str(e)) from e
     except asr.ASRError as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(502, str(e)) from e
 
     try:
         meeting_rag.addTranscription(meeting_id, result.get("utterances", []))
     except Exception as e:
-        meeting_rags.pop(meeting_id, None)
+        _drop_meeting(meeting_id)
         raise HTTPException(503, f"Could not index transcript: {e}") from e
 
     pcm = result.pop("pcm", None)
+    # Eval uses stable diarization IDs — aliases must not touch this.
     eval_doc = export_eval.to_eval_result(result, clip_id, pcm=pcm)
     saved = export_eval.save_eval_result(eval_doc, EVAL_OUT_DIR)
+
+    for sid in result.get("speakers") or []:
+        meeting_aliases[meeting_id].setdefault(str(sid), str(sid))
 
     return {
         "filename": file.filename,
         "meeting_id": meeting_id,
         "saved_path": str(saved),
         "eval_result": eval_doc,
+        "speaker_aliases": dict(meeting_aliases[meeting_id]),
         **result,
     }
+
+
+@app.put("/meetings/{meeting_id}/speakers")
+def set_speaker_aliases(meeting_id: str, request: SpeakerAliasesRequest):
+    """Rename speakers for display / RAG prompts only. Does not re-analyze audio."""
+    if meeting_id not in meeting_rags:
+        raise HTTPException(404, "Meeting not found; upload and analyze the audio again")
+    meeting_aliases[meeting_id] = _normalize_aliases(request.aliases)
+    return {"meeting_id": meeting_id, "speaker_aliases": meeting_aliases[meeting_id]}
+
+
+@app.get("/meetings/{meeting_id}/speakers")
+def get_speaker_aliases(meeting_id: str):
+    if meeting_id not in meeting_rags:
+        raise HTTPException(404, "Meeting not found; upload and analyze the audio again")
+    return {"meeting_id": meeting_id, "speaker_aliases": meeting_aliases.get(meeting_id, {})}
 
 
 @app.post("/meetings/{meeting_id}/ask")
@@ -150,8 +204,13 @@ def ask_meeting(meeting_id: str, request: AskRequest):
     meeting_rag = meeting_rags.get(meeting_id)
     if meeting_rag is None:
         raise HTTPException(404, "Meeting not found; upload and analyze the audio again")
+    aliases = meeting_aliases.get(meeting_id, {})
     try:
-        answer, docs, metas = meeting_rag.ask(question, meeting_id=meeting_id)
+        answer, docs, metas = meeting_rag.ask(
+            question,
+            meeting_id=meeting_id,
+            speaker_aliases=aliases,
+        )
     except Exception as e:
         raise HTTPException(502, f"RAG answer generation failed: {e}") from e
 
@@ -160,9 +219,16 @@ def ask_meeting(meeting_id: str, request: AskRequest):
             "segment_id": str(meta.get("segment_id", "")),
             "start": float(meta.get("start", 0)),
             "end": float(meta.get("end", 0)),
+            # Stable analysis ID (unchanged) + optional display label
             "speaker": meta.get("speaker", "UNKNOWN"),
+            "speaker_display": _display_speaker(str(meta.get("speaker", "UNKNOWN")), aliases),
             "text": doc,
         }
         for doc, meta in zip(docs, metas)
     ]
-    return {"meeting_id": meeting_id, "answer": answer, "evidence": evidence}
+    return {
+        "meeting_id": meeting_id,
+        "answer": answer,
+        "evidence": evidence,
+        "speaker_aliases": aliases,
+    }
