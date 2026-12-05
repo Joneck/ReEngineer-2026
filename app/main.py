@@ -79,7 +79,7 @@ def analyze(
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
     min_speakers: int = Form(1),
     max_speakers: int = Form(4),
-    mode: Literal["cut", "reference"] = Form("cut"),
+    mode: Literal["cut", "whisper_first", "reference"] = Form("cut"),
 ):
     data = _read_upload(file)
     reference = None

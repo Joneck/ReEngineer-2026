@@ -150,35 +150,112 @@ def _flags(u: dict) -> list[str]:
         flags.append("possible_hallucination")
     if u.get("rms_rel_db", 0) <= VERY_QUIET_REL_DB:
         flags.append("very_quiet")
+    if u.get("unassigned"):
+        flags.append("no_diarization_match")
     return flags
 
 
-def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
-            min_speakers: int | None = 1, max_speakers: int | None = 4,
-            reference_diarization: dict | None = None,
-            mode: str = "cut") -> dict:
-    """
-    mode:
-      - "cut": pyannote diarization → cut mixed audio → Whisper
-      - "reference": RTTM turns → cut mixed audio → Whisper
-    """
-    t_start = time.perf_counter()
-    pcm = decode_to_pcm16(data)
-    total = duration_sec(pcm)
+def _speaker_for_segment(seg: dict, turns: list[dict]) -> tuple[str | None, float]:
+    """Pick the diarization turn with the largest time overlap; fall back to midpoint."""
+    best_speaker, best_ov = None, 0.0
+    for t in turns:
+        ov = _intersection(seg["start"], seg["end"], t["start"], t["end"])
+        if ov > best_ov:
+            best_ov = ov
+            best_speaker = t["speaker"]
+    if best_speaker is not None:
+        return best_speaker, best_ov
 
-    t0 = time.perf_counter()
-    if reference_diarization is not None or mode == "reference":
-        diar = reference_diarization
-        model_name = "reference RTTM"
-        mode_used = "reference"
-    else:
-        diar = diarization.diarize(pcm, min_speakers=min_speakers, max_speakers=max_speakers)
-        model_name = diarization.DIARIZATION_MODEL
-        mode_used = "cut"
-    diarization_sec = time.perf_counter() - t0
+    mid = (seg["start"] + seg["end"]) / 2
+    nearest, nearest_dist = None, float("inf")
+    for t in turns:
+        if t["start"] <= mid <= t["end"]:
+            return t["speaker"], 0.0
+        dist = t["start"] - mid if mid < t["start"] else mid - t["end"]
+        if dist < nearest_dist:
+            nearest_dist = dist
+            nearest = t["speaker"]
+    return nearest, 0.0
 
-    utterances = _build_utterances(diar["turns"])
+
+def _utterances_from_full_asr(segments: list[dict], turns: list[dict]) -> list[dict]:
+    """Assign each Whisper segment to a pyannote speaker, then merge consecutive same-speaker runs."""
+    if not segments:
+        return []
+
+    labeled = []
+    for seg in segments:
+        speaker, ov = _speaker_for_segment(seg, turns)
+        labeled.append({
+            "speaker": speaker or "UNKNOWN",
+            "start": seg["start"],
+            "end": seg["end"],
+            "text": seg["text"],
+            "asr_segments": [seg],
+            "unassigned": speaker is None,
+            "assign_overlap_sec": round(ov, 3),
+        })
+
+    merged: list[dict] = []
+    for item in labeled:
+        prev = merged[-1] if merged else None
+        if (prev and prev["speaker"] == item["speaker"]
+                and item["start"] - prev["end"] <= MERGE_GAP_SEC
+                and item["end"] - prev["start"] <= MAX_UTTERANCE_SEC):
+            prev["end"] = item["end"]
+            prev["text"] = f"{prev['text']} {item['text']}".strip()
+            prev["asr_segments"].extend(item["asr_segments"])
+            prev["unassigned"] = prev["unassigned"] or item["unassigned"]
+            prev["assign_overlap_sec"] = round(prev["assign_overlap_sec"] + item["assign_overlap_sec"], 3)
+        else:
+            merged.append({**item, "asr_segments": list(item["asr_segments"])})
+
+    for i, u in enumerate(merged):
+        u["id"] = i
+        u["asr_skipped"] = False
+        u["audio_source"] = "full_mix"
+        u["start"] = round(u["start"], 3)
+        u["end"] = round(u["end"], 3)
+    return merged
+
+
+def _finalize(pcm: bytes, diar: dict, utterances: list[dict], *, language: str, mode_used: str,
+              model_name: str, diarization_sec: float, asr_sec: float, asr_requests: int,
+              t_start: float, full_transcript: str | None = None) -> dict:
     _annotate_overlap(utterances, diar["overlaps"])
+    _annotate_loudness(pcm, utterances)
+    groups = _assign_groups(utterances)
+    for u in utterances:
+        u["flags"] = _flags(u)
+
+    overlap_total = sum(o["end"] - o["start"] for o in diar["overlaps"])
+    result = {
+        "duration_sec": round(duration_sec(pcm), 3),
+        "language": language,
+        "mode": mode_used,
+        "asr_model": asr.MODEL_NAME,
+        "diarization_model": model_name,
+        "speakers": diar["speakers"] if diar["speakers"] else sorted({u["speaker"] for u in utterances}),
+        "overlaps": diar["overlaps"],
+        "overlap_total_sec": round(overlap_total, 3),
+        "utterances": utterances,
+        "groups": groups,
+        "diarization_turns": diar["turns"],
+        "processing": {
+            "diarization_sec": round(diarization_sec, 2),
+            "asr_sec": round(asr_sec, 2),
+            "asr_requests": asr_requests,
+            "total_sec": round(time.perf_counter() - t_start, 2),
+        },
+    }
+    if full_transcript is not None:
+        result["full_transcript"] = full_transcript
+    return result
+
+
+def _analyze_cut(pcm: bytes, total: float, diar: dict, language: str, audio_mode: str,
+                 mode_used: str, model_name: str, diarization_sec: float, t_start: float) -> dict:
+    utterances = _build_utterances(diar["turns"])
     _annotate_loudness(pcm, utterances)
 
     t0 = time.perf_counter()
@@ -195,27 +272,62 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
         u["asr_skipped"] = r["skipped"]
         u["audio_source"] = "mixed"
 
-    groups = _assign_groups(utterances)
-    for u in utterances:
-        u["flags"] = _flags(u)
+    return _finalize(
+        pcm, diar, utterances,
+        language=language, mode_used=mode_used, model_name=model_name,
+        diarization_sec=diarization_sec, asr_sec=asr_sec,
+        asr_requests=sum(not r["skipped"] for r in results), t_start=t_start,
+    )
 
-    overlap_total = sum(o["end"] - o["start"] for o in diar["overlaps"])
-    return {
-        "duration_sec": round(total, 3),
-        "language": language,
-        "mode": mode_used,
-        "asr_model": asr.MODEL_NAME,
-        "diarization_model": model_name,
-        "speakers": diar["speakers"],
-        "overlaps": diar["overlaps"],
-        "overlap_total_sec": round(overlap_total, 3),
-        "utterances": utterances,
-        "groups": groups,
-        "diarization_turns": diar["turns"],
-        "processing": {
-            "diarization_sec": round(diarization_sec, 2),
-            "asr_sec": round(asr_sec, 2),
-            "asr_requests": sum(not r["skipped"] for r in results),
-            "total_sec": round(time.perf_counter() - t_start, 2),
-        },
-    }
+
+def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
+            min_speakers: int | None = 1, max_speakers: int | None = 4,
+            reference_diarization: dict | None = None,
+            mode: str = "cut") -> dict:
+    """
+    mode:
+      - "cut": pyannote diarization → cut mixed audio → Whisper
+      - "whisper_first": Whisper on full mix → assign segments to pyannote speakers
+      - "reference": RTTM turns → cut mixed audio → Whisper
+    """
+    t_start = time.perf_counter()
+    pcm = decode_to_pcm16(data)
+    total = duration_sec(pcm)
+
+    if reference_diarization is not None or mode == "reference":
+        t0 = time.perf_counter()
+        diar = reference_diarization
+        diarization_sec = time.perf_counter() - t0
+        return _analyze_cut(
+            pcm, total, diar, language, audio_mode,
+            "reference", "reference RTTM", diarization_sec, t_start,
+        )
+
+    if mode == "whisper_first":
+        # ASR and diarization are independent — run together.
+        t0 = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_asr = pool.submit(asr.transcribe, data, language, audio_mode)
+            fut_diar = pool.submit(diarization.diarize, pcm, min_speakers, max_speakers)
+            transcript = fut_asr.result()
+            diar = fut_diar.result()
+        wall = time.perf_counter() - t0
+        asr_sec = float(transcript.get("processing_sec") or wall)
+        diarization_sec = max(0.0, wall)  # wall-clock of the parallel stage
+
+        utterances = _utterances_from_full_asr(transcript["segments"], diar["turns"])
+        return _finalize(
+            pcm, diar, utterances,
+            language=language, mode_used="whisper_first", model_name=diarization.DIARIZATION_MODEL,
+            diarization_sec=diarization_sec, asr_sec=asr_sec,
+            asr_requests=max(1, int((total + asr.MAX_CHUNK_SEC - 1) // asr.MAX_CHUNK_SEC)),
+            t_start=t_start, full_transcript=transcript["text"],
+        )
+
+    t0 = time.perf_counter()
+    diar = diarization.diarize(pcm, min_speakers=min_speakers, max_speakers=max_speakers)
+    diarization_sec = time.perf_counter() - t0
+    return _analyze_cut(
+        pcm, total, diar, language, audio_mode,
+        "cut", diarization.DIARIZATION_MODEL, diarization_sec, t_start,
+    )

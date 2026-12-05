@@ -58,7 +58,8 @@
   <input type="file" id="file" accept="audio/*">
   <select id="language"><option value="en">en</option><option value="pl">pl</option><option value="auto">auto</option></select>
   <select id="mode">
-    <option value="cut" selected>tryb: pyannote + Whisper (wycinki)</option>
+    <option value="cut" selected>tryb: pyannote → Whisper (wycinki)</option>
+    <option value="whisper_first">tryb: Whisper całość → pyannote</option>
     <option value="reference">tryb: wzorzec rttm + wycinki</option>
   </select>
   <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
@@ -99,7 +100,10 @@ async function getAudio() {
 
 async function run() {
   $('go').disabled = true;
-  $('status').textContent = 'Analizuję (diarizacja + transkrypcja)…';
+  const mode = $('mode').value;
+  $('status').textContent = mode === 'whisper_first'
+    ? 'Analizuję (Whisper całość + pyannote)…'
+    : 'Analizuję (pyannote + Whisper wycinki)…';
   try {
     const { blob, name } = await getAudio();
     audio.src = URL.createObjectURL(blob);
@@ -107,10 +111,16 @@ async function run() {
     fd.append('file', blob, name);
     fd.append('language', $('language').value);
     fd.append('max_speakers', $('maxSpk').value);
-    fd.append('mode', $('mode').value);
+    fd.append('mode', mode);
     const resp = await fetch('/analyze', { method: 'POST', body: fd });
     const body = await resp.json();
-    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    if (!resp.ok) {
+      const d = body.detail;
+      const msg = typeof d === 'string' ? d
+        : Array.isArray(d) ? d.map(x => x.msg || JSON.stringify(x)).join('; ')
+        : (d ? JSON.stringify(d) : resp.statusText);
+      throw new Error(msg);
+    }
     result = body;
     render();
     $('status').textContent = `Gotowe w ${body.processing.total_sec} s`;
@@ -132,6 +142,9 @@ function render() {
 function renderSummary() {
   const p = result.processing;
   $('summary').hidden = false;
+  const full = result.full_transcript
+    ? `<div style="margin-top:10px;color:var(--muted);font-size:13px"><b style="color:var(--text)">Whisper (całość):</b> ${esc(result.full_transcript)}</div>`
+    : '';
   $('summary').innerHTML = `<div class="stats">
     <span>Plik: <b>${esc(result.filename)}</b></span>
     <span>Długość: <b>${fmt(result.duration_sec)}</b></span>
@@ -141,7 +154,7 @@ function renderSummary() {
     <span>Tryb: <b>${esc(result.mode)}</b></span>
     <span>Model: <b>${esc(result.diarization_model)}</b></span>
     <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
-  </div>`;
+  </div>${full}`;
 }
 
 function renderTimeline() {
