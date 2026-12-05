@@ -1,0 +1,106 @@
+{
+  "id": "hear_p_005",
+  "mock": true,
+  "quality": {
+    "snr_db": 12.0,
+    "clipping": false,
+    "silence_pct": 3.2
+  },
+  "timings_ms": {
+    "normalize": 115,
+    "denoise": 1283,
+    "diarization": 4000,
+    "asr": 9492
+  },
+  "segments": [
+    {
+      "speaker": "SPK_1",
+      "start": 1.529,
+      "end": 12.574,
+      "text": "Can acquaintance don't training at are I under heading I So the is really far of I can.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 11.326,
+      "end": 11.677,
+      "text": "Mm-hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 12.737,
+      "end": 26.603,
+      "text": "We wanna ins each falls training and we'll at This tool there notes plan get falls under the same heading this we have great will point are.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 25.642,
+      "end": 25.803,
+      "text": "No.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 29.564,
+      "end": 42.393,
+      "text": "Here is tools this should be we are original far design from new have Uh should see of computer user friendly.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 39.55,
+      "end": 40.222,
+      "text": "Mm-hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 43.112,
+      "end": 43.212,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 44.544,
+      "end": 45.226,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 45.066,
+      "end": 47.136,
+      "text": "So at will you wanna us of that.",
+      "flags": [
+        "low_snr"
+      ]
+    }
+  ]
+}

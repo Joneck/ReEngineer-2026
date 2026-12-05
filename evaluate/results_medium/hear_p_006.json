@@ -1,0 +1,297 @@
+{
+  "id": "hear_p_006",
+  "mock": true,
+  "quality": {
+    "snr_db": 20.1,
+    "clipping": false,
+    "silence_pct": 7.7
+  },
+  "timings_ms": {
+    "normalize": 168,
+    "denoise": 0,
+    "diarization": 2048,
+    "asr": 5271
+  },
+  "segments": [
+    {
+      "speaker": "SPK_1",
+      "start": 0.158,
+      "end": 7.043,
+      "text": "The temperature inside the house Well for air-conditioners or for heating system.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 0.974,
+      "end": 3.127,
+      "text": "Mm-hmm.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 1.576,
+      "end": 4.615,
+      "text": "Audio player Oh Okay.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 6.862,
+      "end": 14.997,
+      "text": "Audio it should be a multi-functional uh gadget that get um control all your household uh successfully machines basically.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 8.287,
+      "end": 9.506,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 9.98,
+      "end": 10.771,
+      "text": "Yes.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 10.36,
+      "end": 10.46,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 12.792,
+      "end": 13.402,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 12.815,
+      "end": 15.584,
+      "text": "Divides Yeah Yeah.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 14.876,
+      "end": 15.646,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 15.854,
+      "end": 23.064,
+      "text": "At um twelve fifty Euros per.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 21.86,
+      "end": 22.472,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 22.403,
+      "end": 23.636,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 22.508,
+      "end": 23.824,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 23.47,
+      "end": 26.859,
+      "text": "Well who if we a really designer maybe we can that.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 26.326,
+      "end": 27.095,
+      "text": "Yeah.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 27.876,
+      "end": 33.679,
+      "text": "We certainly can try to I agree with her that to market something successfully it should do some more things.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 32.885,
+      "end": 40.812,
+      "text": "It should be something it be s it it should for different than than just what have Now of the al other if thing to there is maybe player design.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 37.085,
+      "end": 38.234,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 37.828,
+      "end": 38.836,
+      "text": "Yeah of.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 37.91,
+      "end": 38.767,
+      "text": "Yeah.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 41.223,
+      "end": 45.557,
+      "text": "Yeah design al should be yeah it should be system different All the almost all the remotes.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 44.208,
+      "end": 58.978,
+      "text": "Like trendy no like for earlier we saw and it should be something trendy you know Maybe it should different or materials or you know so yeah shapes right you know like ten kidney shape feels better in Yeah hand or your know.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 47.595,
+      "end": 52.832,
+      "text": "Yeah ten I do yeah colours and gadget shapes also.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 47.624,
+      "end": 49.115,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 50.449,
+      "end": 52.821,
+      "text": "Are different shapes Yes.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 57.281,
+      "end": 57.691,
+      "text": "Yes.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 57.772,
+      "end": 59.78,
+      "text": "Yeah of yeah.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 58.522,
+      "end": 60.0,
+      "text": "Yeah okay.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 60.06,
+      "end": 60.0,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    }
+  ]
+}

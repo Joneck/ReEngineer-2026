@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>RE:HEAR</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --muted:#8a90a0; --text:#e6e8ee; --line:#262a35; --overlap:rgba(255,77,109,.22); --overlap-border:#ff4d6d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0 16px 0 0; }
+  select, input, button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; }
+  button { cursor:pointer; background:#2b59ff; border-color:#2b59ff; }
+  button:disabled { opacity:.5; cursor:default; }
+  main { padding:16px 24px; max-width:1300px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  #status { color:var(--muted); }
+  .stats { display:flex; gap:24px; flex-wrap:wrap; color:var(--muted); }
+  .stats b { color:var(--text); }
+  audio { width:100%; margin-top:8px; }
+
+  .timeline { position:relative; }
+  .lane { display:flex; align-items:center; height:30px; }
+  .lane-label { width:110px; flex:none; font-size:12px; font-weight:600; }
+  .track { position:relative; flex:1; height:22px; background:#11141a; border-radius:4px; }
+  .block { position:absolute; top:2px; bottom:2px; border-radius:3px; cursor:pointer; opacity:.85; }
+  .block:hover { opacity:1; outline:1px solid #fff; }
+  .block.overlap { background-image:repeating-linear-gradient(45deg, transparent 0 4px, rgba(0,0,0,.35) 4px 8px); }
+  .bands { position:absolute; top:0; bottom:20px; left:110px; right:0; pointer-events:none; }
+  .band { position:absolute; top:0; bottom:0; background:var(--overlap); border-left:1px solid var(--overlap-border); border-right:1px solid var(--overlap-border); }
+  .playhead { position:absolute; top:0; bottom:0; width:2px; background:#fff; left:0; display:none; }
+  .axis { position:relative; margin-left:110px; height:20px; color:var(--muted); font-size:11px; }
+  .axis span { position:absolute; transform:translateX(-50%); top:4px; }
+  .legend { color:var(--muted); font-size:12px; margin-top:8px; }
+  .legend i { display:inline-block; width:14px; height:10px; background:var(--overlap); border:1px solid var(--overlap-border); vertical-align:middle; margin-right:4px; }
+
+  .utt { display:flex; gap:8px; padding:4px 6px; border-radius:6px; cursor:pointer; }
+  .utt:hover { background:#1e222b; }
+  .utt.active { background:#24304d; }
+  .dash { color:var(--muted); }
+  .spk { font-weight:700; white-space:nowrap; }
+  .time { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; font-size:12px; padding-top:1px; }
+  .text { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .placeholder { color:var(--muted); font-style:italic; }
+  .flag { font-size:11px; padding:0 6px; border-radius:10px; background:#3a2030; color:#ff9fb2; margin-left:6px; white-space:nowrap; }
+  .group { border:1px solid var(--overlap-border); background:rgba(255,77,109,.06); border-radius:8px; padding:8px; margin:6px 0; }
+  .group-head { font-size:12px; color:#ff9fb2; margin-bottom:6px; font-weight:600; }
+  .cols { display:grid; gap:8px; }
+  .col { border-left:3px solid; padding-left:6px; }
+  .col-title { font-size:12px; font-weight:700; margin-bottom:2px; }
+  .log-box { margin:0; max-height:320px; overflow:auto; background:#11141a; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; color:#c8cdd8; }
+  .log-meta { color:var(--muted); font-size:12px; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RE:HEAR</h1>
+  <select id="sample"><option value="">— przykładowy klip —</option></select>
+  <span style="color:var(--muted)">lub</span>
+  <input type="file" id="file" accept="audio/*">
+  <select id="language"><option value="en">en</option><option value="pl">pl</option><option value="auto">auto</option></select>
+  <span style="color:var(--muted);font-size:13px">Whisper → pyannote</span>
+  <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
+  <button id="go">Analizuj</button>
+  <span id="status"></span>
+</header>
+<main>
+  <div class="panel" id="summary" hidden></div>
+  <div class="panel" id="whisperLog" hidden>
+    <h3 style="margin:0 0 6px">Log Whisper (surowe wyjście ASR)</h3>
+    <p class="log-meta" id="whisperLogMeta"></p>
+    <pre class="log-box" id="whisperLogBox"></pre>
+  </div>
+  <div class="panel" id="timelinePanel" hidden>
+    <div class="timeline" id="timeline"></div>
+    <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać</div>
+    <audio id="audio" controls></audio>
+  </div>
+  <div class="panel" id="transcript" hidden></div>
+</main>
+<script>
+const COLORS = ['#4f8cff', '#ff8c42', '#3ecf8e', '#c77dff', '#ffd166', '#4dd4e0', '#f472b6', '#a3e635'];
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+let result = null, stopAt = null, colorOf = {};
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const pct = t => `${(100 * t / result.duration_sec).toFixed(3)}%`;
+
+async function loadSamples() {
+  const names = await (await fetch('/samples')).json();
+  for (const n of names) $('sample').insertAdjacentHTML('beforeend', `<option>${esc(n)}</option>`);
+}
+
+async function getAudio() {
+  const f = $('file').files[0];
+  if (f) return { blob: f, name: f.name };
+  const name = $('sample').value;
+  if (!name) throw new Error('Wybierz klip albo plik');
+  return { blob: await (await fetch(`/samples/${encodeURIComponent(name)}`)).blob(), name };
+}
+
+async function run() {
+  $('go').disabled = true;
+  $('status').textContent = 'Analizuję (Whisper całość → pyannote)…';
+  try {
+    const { blob, name } = await getAudio();
+    audio.src = URL.createObjectURL(blob);
+    const fd = new FormData();
+    fd.append('file', blob, name);
+    fd.append('language', $('language').value);
+    fd.append('max_speakers', $('maxSpk').value);
+    const resp = await fetch('/analyze', { method: 'POST', body: fd });
+    const body = await resp.json();
+    if (!resp.ok) {
+      const d = body.detail;
+      const msg = typeof d === 'string' ? d
+        : Array.isArray(d) ? d.map(x => x.msg || JSON.stringify(x)).join('; ')
+        : (d ? JSON.stringify(d) : resp.statusText);
+      throw new Error(msg);
+    }
+    result = body;
+    render();
+    const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
+    $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
+  } catch (e) {
+    $('status').textContent = 'Błąd: ' + e.message;
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+function render() {
+  colorOf = {};
+  result.speakers.forEach((s, i) => colorOf[s] = COLORS[i % COLORS.length]);
+  renderSummary();
+  renderWhisperLog();
+  renderTimeline();
+  renderTranscript();
+}
+
+function renderSummary() {
+  const p = result.processing;
+  $('summary').hidden = false;
+  $('summary').innerHTML = `<div class="stats">
+    <span>Plik: <b>${esc(result.filename)}</b></span>
+    <span>Długość: <b>${fmt(result.duration_sec)}</b></span>
+    <span>Mówcy: <b>${result.speakers.length}</b></span>
+    <span>Mowa jednoczesna: <b>${result.overlap_total_sec.toFixed(1)} s</b> (${result.overlaps.length} fragm.)</span>
+    <span>Wypowiedzi: <b>${result.utterances.length}</b></span>
+    <span>Tryb: <b>Whisper → pyannote</b></span>
+    <span>Model: <b>${esc(result.diarization_model)}</b></span>
+    <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
+    ${result.saved_path ? `<span>Eval JSON: <b>${esc(result.saved_path)}</b></span>` : ''}
+  </div>`;
+}
+
+function renderWhisperLog() {
+  const log = result.whisper_log;
+  const panel = $('whisperLog');
+  if (!log) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const srcLabel = log.source === 'full_mix'
+    ? 'Whisper na cały miks (przed przypisaniem mówców)'
+    : 'Whisper na wycinki per turn pyannote';
+  $('whisperLogMeta').textContent =
+    `${srcLabel} · ${log.segment_count} segmentów · model: ${result.asr_model || '—'}`;
+
+  const parts = [];
+  parts.push('=== PEŁNY TEKST ===');
+  parts.push(log.text || '(pusty)');
+  parts.push('');
+  parts.push('=== SEGMENTY ===');
+  for (const seg of log.segments || []) {
+    const skip = seg.skipped ? `  [SKIP ${seg.skip_reason || ''}]` : '';
+    const hint = seg.speaker_hint ? `  ← cut:${seg.speaker_hint}` : '';
+    parts.push(`[${fmt(seg.start)}–${fmt(seg.end)}] ${seg.text || '∅'}${hint}${skip}`);
+  }
+  $('whisperLogBox').textContent = parts.join('\n');
+  console.group('[RE:HEAR] Whisper log');
+  console.log('source:', log.source);
+  console.log('text:', log.text);
+  console.table((log.segments || []).map(s => ({
+    start: s.start, end: s.end, text: s.text,
+    speaker_hint: s.speaker_hint, skipped: s.skipped || false,
+  })));
+  console.groupEnd();
+}
+
+function renderTimeline() {
+  const lanes = result.speakers.map(s => {
+    const blocks = result.utterances.filter(u => u.speaker === s).map(u =>
+      `<div class="block ${u.flags.includes('overlap') ? 'overlap' : ''}" data-id="${u.id}"
+        style="left:${pct(u.start)};width:${pct(u.end - u.start)};background:${colorOf[s]}"
+        title="${fmt(u.start)}–${fmt(u.end)} ${esc(u.text || '')}"></div>`).join('');
+    return `<div class="lane"><div class="lane-label" style="color:${colorOf[s]}">${esc(s)}</div><div class="track">${blocks}</div></div>`;
+  }).join('');
+  const bands = result.overlaps.map(o =>
+    `<div class="band" style="left:${pct(o.start)};width:${pct(o.end - o.start)}" title="${o.speakers.join(' + ')}"></div>`).join('');
+  const step = result.duration_sec > 120 ? 30 : 5;
+  let ticks = '';
+  for (let t = 0; t <= result.duration_sec; t += step) ticks += `<span style="left:${pct(t)}">${fmt(t)}</span>`;
+  $('timelinePanel').hidden = false;
+  $('timeline').innerHTML = `${lanes}<div class="axis">${ticks}</div><div class="bands">${bands}<div class="playhead" id="playhead"></div></div>`;
+  $('timeline').querySelectorAll('.block').forEach(el => el.onclick = () => play(+el.dataset.id));
+}
+
+function uttHtml(u, showSpeaker = true) {
+  let text;
+  if (u.flags.includes('likely_noise')) {
+    text = `<span class="placeholder">delikatny odgłos / szum (${u.rms_rel_db} dB względem typowej mowy), bez transkrypcji</span>`;
+  } else if (u.asr_skipped) {
+    text = `<span class="placeholder">krótka wypowiedź (&lt; 0.6 s), bez transkrypcji</span>`;
+  } else if (!u.text) {
+    text = `<span class="placeholder">nie rozpoznano mowy</span>`;
+  } else {
+    text = esc(u.text);
+  }
+  let flag = u.overlap_ratio > 0 ? `<span class="flag">nakładanie ${Math.round(u.overlap_ratio * 100)}%${u.overlap_with.length ? ' z ' + u.overlap_with.join(', ') : ''}</span>` : '';
+  if (u.flags.includes('likely_noise')) flag += `<span class="flag">delikatny odgłos / szum</span>`;
+  if (u.flags.includes('possible_hallucination')) flag += `<span class="flag">możliwe zmyślenie ASR</span>`;
+  if (u.flags.includes('very_quiet')) flag += `<span class="flag">bardzo cichy</span>`;
+  const spk = showSpeaker ? `<span class="spk" style="color:${colorOf[u.speaker]}">${esc(u.speaker)}:</span>` : '';
+  return `<div class="utt" data-id="${u.id}"><span class="dash">–</span><span class="time">[${fmt(u.start)}–${fmt(u.end)}]</span>${spk}<span class="text">${text}${flag}</span></div>`;
+}
+
+function renderTranscript() {
+  const byId = Object.fromEntries(result.utterances.map(u => [u.id, u]));
+  const html = result.groups.map(g => {
+    const items = g.utterance_ids.map(id => byId[id]).sort((a, b) => a.start - b.start);
+    if (!g.simultaneous) return items.map(u => uttHtml(u)).join('');
+    const cols = g.speakers.map(s => `<div class="col" style="border-color:${colorOf[s]}">
+        <div class="col-title" style="color:${colorOf[s]}">${esc(s)}</div>
+        ${items.filter(u => u.speaker === s).map(u => uttHtml(u, false)).join('')}
+      </div>`).join('');
+    return `<div class="group">
+      <div class="group-head">Kilka osób mówi jednocześnie · ${fmt(g.start)}–${fmt(g.end)} · ${g.speakers.join(' + ')}</div>
+      <div class="cols" style="grid-template-columns:repeat(${g.speakers.length}, minmax(0, 1fr))">${cols}</div>
+    </div>`;
+  }).join('');
+  $('transcript').hidden = false;
+  $('transcript').innerHTML = `<h3 style="margin-top:0">Transkrypcja</h3>${html}`;
+  $('transcript').querySelectorAll('.utt').forEach(el => el.onclick = () => play(+el.dataset.id));
+}
+
+function play(id) {
+  const u = result.utterances[id];
+  audio.currentTime = u.start;
+  stopAt = u.end;
+  audio.play();
+}
+
+function tick() {
+  if (result) {
+    const t = audio.currentTime;
+    if (stopAt != null && t >= stopAt) { audio.pause(); stopAt = null; }
+    const ph = $('playhead');
+    if (ph) { ph.style.display = 'block'; ph.style.left = pct(t); }
+    document.querySelectorAll('.utt').forEach(el => {
+      const u = result.utterances[+el.dataset.id];
+      el.classList.toggle('active', !audio.paused && t >= u.start && t < u.end);
+    });
+  }
+  requestAnimationFrame(tick);
+}
+
+$('go').onclick = run;
+$('file').onchange = () => { if ($('file').files[0]) $('sample').value = ''; };
+$('sample').onchange = () => { $('file').value = ''; };
+loadSamples();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

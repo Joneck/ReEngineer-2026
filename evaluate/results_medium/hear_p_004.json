@@ -1,0 +1,234 @@
+{
+  "id": "hear_p_004",
+  "mock": true,
+  "quality": {
+    "snr_db": 25.3,
+    "clipping": false,
+    "silence_pct": 3.5
+  },
+  "timings_ms": {
+    "normalize": 184,
+    "denoise": 0,
+    "diarization": 3901,
+    "asr": 4670
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.0,
+      "end": 2.336,
+      "text": "With standing on a chair.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 0.173,
+      "end": 1.167,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 0.0,
+      "end": 7.783,
+      "text": "Well see since you guys have chosen the ones I wanted to do I'll have to have to go can a bit random.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 4.361,
+      "end": 8.213,
+      "text": "Does it look a dog actually.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 4.904,
+      "end": 6.691,
+      "text": "Okay.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 11.469,
+      "end": 15.551,
+      "text": "And also my drawing skill isn't that so yeah.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 13.702,
+      "end": 14.734,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 13.67,
+      "end": 16.841,
+      "text": "Well as you go see the quality of the work today is um.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 15.128,
+      "end": 15.838,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 16.652,
+      "end": 19.856,
+      "text": "I think it's outstandingly do.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 17.902,
+      "end": 19.7,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 18.692,
+      "end": 24.47,
+      "text": "Because good I'm gonna to was what is Rex originally gonna be because that standing like a beak now so.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 22.011,
+      "end": 22.953,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 30.378,
+      "end": 46.339,
+      "text": "Today it can be crocodile it can be a crocodile Well Does was it was at first firstly it was drawing an attempt at a Rex and since it sort of changed into a you but with ones be a crocodile now actually.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 30.825,
+      "end": 31.61,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 33.947,
+      "end": 35.106,
+      "text": "Be a.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 36.314,
+      "end": 39.936,
+      "text": "Is it gonna be it's gonna be a bird.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 37.074,
+      "end": 38.633,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 37.694,
+      "end": 39.006,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 43.077,
+      "end": 43.886,
+      "text": "O.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 45.258,
+      "end": 47.548,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 45.468,
+      "end": 47.313,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 56.741,
+      "end": 57.623,
+      "text": "",
+      "flags": [
+        "empty_text"
+      ]
+    }
+  ]
+}

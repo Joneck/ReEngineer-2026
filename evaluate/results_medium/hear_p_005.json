@@ -1,0 +1,106 @@
+{
+  "id": "hear_p_005",
+  "mock": true,
+  "quality": {
+    "snr_db": 12.0,
+    "clipping": false,
+    "silence_pct": 2.3
+  },
+  "timings_ms": {
+    "normalize": 160,
+    "denoise": 1193,
+    "diarization": 2200,
+    "asr": 7542
+  },
+  "segments": [
+    {
+      "speaker": "SPK_1",
+      "start": 1.477,
+      "end": 13.127,
+      "text": "Y opening acquaintance tool training well the tools are I think we I guess the remote can really discussion instructions far as I can.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 11.154,
+      "end": 11.48,
+      "text": "Mm-hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 12.86,
+      "end": 26.878,
+      "text": "Uh we Um make of us will get instructions is it wanna there take plan that new under the same heading pretty much Um don't think we have some discussion of at this point Um.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 25.387,
+      "end": 25.593,
+      "text": "No.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 29.703,
+      "end": 42.224,
+      "text": "Here is what this thing can should original This thing have discussion opening uh design is new remote control Uh should be original trendy and of course really.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 39.737,
+      "end": 39.837,
+      "text": "Mm-hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 43.18,
+      "end": 43.449,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 44.574,
+      "end": 44.945,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 45.304,
+      "end": 47.085,
+      "text": "So maybe Um you wanna control make some notes of that.",
+      "flags": [
+        "low_snr"
+      ]
+    }
+  ]
+}

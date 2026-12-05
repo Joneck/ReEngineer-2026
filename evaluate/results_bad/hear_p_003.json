@@ -1,0 +1,45 @@
+{
+  "id": "hear_p_003",
+  "mock": true,
+  "quality": {
+    "snr_db": 29.8,
+    "clipping": false,
+    "silence_pct": 12.5
+  },
+  "timings_ms": {
+    "normalize": 135,
+    "denoise": 0,
+    "diarization": 4632,
+    "asr": 4994
+  },
+  "segments": [
+    {
+      "speaker": "SPK_1",
+      "start": 0.081,
+      "end": 41.041,
+      "text": "Haven't probably already know Um want to be original something that's haven't people thought 'Kay not in the shops um wide appealing to wide market put you know not a hunk first metal grannies user-friendly grannies to kids maybe even pooches be able use it Okay needs is going design kids this is where 'Kay by off do do individual work going what needs need to be it detailed the product um what we effects product has to have and how actually going on do conceptual design.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 42.544,
+      "end": 48.061,
+      "text": "It's we're how gonna go but then even detailed effects we're gonna put it into actually and.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 49.04,
+      "end": 49.14,
+      "text": "'Kay.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 50.029,
+      "end": 60.0,
+      "text": "Okay right We're gonna the pens and draw our kids animal on the able board we're how should.",
+      "flags": []
+    }
+  ]
+}
