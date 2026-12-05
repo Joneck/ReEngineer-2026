@@ -1,0 +1,81 @@
+{
+  "id": "hear_p_001",
+  "mock": true,
+  "quality": {
+    "snr_db": 26.1,
+    "clipping": false,
+    "silence_pct": 3.0
+  },
+  "timings_ms": {
+    "normalize": 187,
+    "denoise": 0,
+    "diarization": 4765,
+    "asr": 11833
+  },
+  "segments": [
+    {
+      "speaker": "SPK_2",
+      "start": 0.0,
+      "end": 6.664,
+      "text": "On the select you can select summarisation box so pops up and audio an player.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 8.263,
+      "end": 8.501,
+      "text": "Right.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 8.555,
+      "end": 24.987,
+      "text": "Um and a loads s I think the search works as well so you could pop up search And it loads characterisation on um just the background window is empty um so when you start you have to open a particular how or menu a search open player through through.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 26.589,
+      "end": 26.838,
+      "text": "Does that make it.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 28.802,
+      "end": 44.183,
+      "text": "Um the transcription box has got a summarise but button which doesn't do anything sort Um now I wonder wh how we wanna do you know we want a the window with the speaker characterisation.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 46.039,
+      "end": 59.748,
+      "text": "Um could do that you know when does the pop-up could Either when you click on the the I_D_ any sort of in the transcription box or we can put extra button extra few buttons next to the have.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 46.268,
+      "end": 46.812,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 46.736,
+      "end": 47.158,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    }
+  ]
+}

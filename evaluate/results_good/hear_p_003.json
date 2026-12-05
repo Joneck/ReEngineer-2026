@@ -1,0 +1,45 @@
+{
+  "id": "hear_p_003",
+  "mock": true,
+  "quality": {
+    "snr_db": 25.2,
+    "clipping": false,
+    "silence_pct": 2.3
+  },
+  "timings_ms": {
+    "normalize": 176,
+    "denoise": 0,
+    "diarization": 2280,
+    "asr": 8578
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.0,
+      "end": 41.101,
+      "text": "You probably already Um we want it to be original that's uh people haven't thought of that's not out in the shops um trendy appealing to a market but you know with a hunk of metal and user-friendly grannies to kids maybe even pooches should be able to use it Okay um first is the design um this is where we all off and do our work um what needs need to be fulfilled by the product um what effects the has to have and how it's actually going is do that Um conceptual design.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 42.544,
+      "end": 48.061,
+      "text": "What we're thinking how it's gonna go and then the detailed design even to how actually gonna put it into practice and make it work.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 48.942,
+      "end": 49.128,
+      "text": "'Kay.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 50.073,
+      "end": 59.946,
+      "text": "Okay right We're gonna practice with the pens and draw our favourite animal on the white board I'll go first.",
+      "flags": []
+    }
+  ]
+}

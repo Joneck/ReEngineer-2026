@@ -1,0 +1,370 @@
+{
+  "id": "hear_p_002",
+  "mock": true,
+  "quality": {
+    "snr_db": 12.0,
+    "clipping": false,
+    "silence_pct": 14.2
+  },
+  "timings_ms": {
+    "normalize": 139,
+    "denoise": 919,
+    "diarization": 2390,
+    "asr": 6764
+  },
+  "segments": [
+    {
+      "speaker": "SPK_1",
+      "start": 0.037,
+      "end": 7.08,
+      "text": "Okay get rid of that next the fun aye.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 0.0,
+      "end": 3.566,
+      "text": "You Yeah Precisely.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 0.119,
+      "end": 1.935,
+      "text": "M yeah Yeah.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 0.17,
+      "end": 1.402,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 4.063,
+      "end": 6.898,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 4.636,
+      "end": 4.813,
+      "text": "Oh.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 6.794,
+      "end": 6.949,
+      "text": "Yeah.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 8.645,
+      "end": 9.47,
+      "text": "Oh no.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 9.012,
+      "end": 9.264,
+      "text": "Hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 12.07,
+      "end": 12.456,
+      "text": "Yeah.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 12.008,
+      "end": 18.498,
+      "text": "So basically we go and go and do some work I think that's the um um the answer to that isn't it The long and the of it.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 13.771,
+      "end": 16.455,
+      "text": "Much seriously on the weekend.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 14.192,
+      "end": 23.467,
+      "text": "The weekend The weekend's still four days off.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 17.882,
+      "end": 19.218,
+      "text": "Yeah Well f.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 19.743,
+      "end": 28.797,
+      "text": "Uh Um Yeah Yeah How many hours is this Hmm.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 20.424,
+      "end": 23.04,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 21.13,
+      "end": 26.029,
+      "text": "Yeah Proba I'm still at the bottom of the mountain.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 24.677,
+      "end": 25.88,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 24.824,
+      "end": 26.015,
+      "text": "Oh.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 27.15,
+      "end": 28.039,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 27.687,
+      "end": 28.402,
+      "text": "Yeah work.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 27.273,
+      "end": 29.547,
+      "text": "I don't actually that much to do at the moment.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 29.941,
+      "end": 44.006,
+      "text": "Well should you find you want to explore any other perhaps you summarisation as your um uh quantify raising.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 30.67,
+      "end": 35.93,
+      "text": "Yeah.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 30.917,
+      "end": 36.153,
+      "text": "Well Oh dear Well.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 30.922,
+      "end": 34.723,
+      "text": "Yeah seriously.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 39.983,
+      "end": 42.876,
+      "text": "Hmm Yeah f Yeah That's what I gotta work on.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 40.126,
+      "end": 47.597,
+      "text": "I can't remember what supposed to do by the way Am I supposed do the summarisation thingibob.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 48.583,
+      "end": 49.106,
+      "text": "Mm.",
+      "flags": [
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 50.563,
+      "end": 51.234,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 52.742,
+      "end": 54.528,
+      "text": "Mm I know.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 54.213,
+      "end": 54.313,
+      "text": "No.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 55.359,
+      "end": 56.484,
+      "text": "Was doing.",
+      "flags": [
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_3",
+      "start": 58.605,
+      "end": 60.0,
+      "text": "Oh.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 59.133,
+      "end": 60.0,
+      "text": "You.",
+      "flags": [
+        "overlap",
+        "low_snr"
+      ]
+    }
+  ]
+}

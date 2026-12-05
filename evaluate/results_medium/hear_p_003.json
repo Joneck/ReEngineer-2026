@@ -1,0 +1,47 @@
+{
+  "id": "hear_p_003",
+  "mock": true,
+  "quality": {
+    "snr_db": 25.3,
+    "clipping": false,
+    "silence_pct": 4.7
+  },
+  "timings_ms": {
+    "normalize": 190,
+    "denoise": 0,
+    "diarization": 3140,
+    "asr": 4484
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.058,
+      "end": 41.03,
+      "text": "You probably already we want it to be something people haven't of that's not out in the um um trendy appealing to a wide market but you know not a hunk of metal hunk user-friendly grannies to kids maybe even pooches should be to need it um first is grannies functional design um this is where we all go off do our individual work um what needs need to be fulfilled by the product um what effects the product has to have and how it's actually going to that Um conceptual design.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 42.059,
+      "end": 47.65,
+      "text": "What we're thinking how it's gonna go and out the design how even actually put it into practice and make it work.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 48.614,
+      "end": 48.882,
+      "text": "",
+      "flags": [
+        "empty_text"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 50.396,
+      "end": 60.0,
+      "text": "Okay thought right We're gonna practice with the pens and practice favourite animal on the white board I'll go first.",
+      "flags": []
+    }
+  ]
+}

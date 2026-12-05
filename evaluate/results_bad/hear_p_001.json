@@ -1,0 +1,82 @@
+{
+  "id": "hear_p_001",
+  "mock": true,
+  "quality": {
+    "snr_db": 25.6,
+    "clipping": false,
+    "silence_pct": 7.6
+  },
+  "timings_ms": {
+    "normalize": 134,
+    "denoise": 0,
+    "diarization": 2328,
+    "asr": 8295
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.155,
+      "end": 6.74,
+      "text": "When menu you works wanna summarisation box pops and an audio.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 8.419,
+      "end": 8.519,
+      "text": "",
+      "flags": [
+        "empty_text"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 8.507,
+      "end": 24.595,
+      "text": "Um characterisation can I think the works well speaker could pop up a search And Does up um just the background on window button empty and um so when you you either open open a particular click do a yeah open it through that.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 26.504,
+      "end": 27.151,
+      "text": "Does that make but.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 28.602,
+      "end": 44.19,
+      "text": "Um I_D_ Either box got a summarise but button which doesn't do anything sense Um now yet wonder wh how we loads wanna do you know we want a pop-up want think select the know but.",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 46.048,
+      "end": 59.715,
+      "text": "Um we could Right that you know we does the pop-up the yeah when click yeah observation the any I_D_ start the I or we summarise any extra button extra few next to the summarise.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_2",
+      "start": 45.899,
+      "end": 46.772,
+      "text": "",
+      "flags": [
+        "empty_text",
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 46.783,
+      "end": 47.269,
+      "text": "Hmm.",
+      "flags": [
+        "overlap"
+      ]
+    }
+  ]
+}
