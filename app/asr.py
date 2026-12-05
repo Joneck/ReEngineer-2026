@@ -62,8 +62,18 @@ def transcribe_chunk(pcm: bytes, offset: float = 0.0, language: str = "en", audi
     }
 
 
-def transcribe(data: bytes, language: str = "en", audio_mode: str = "raw") -> dict:
-    pcm = decode_to_pcm16(data)
+def transcribe(
+    data: bytes | None = None,
+    language: str = "en",
+    audio_mode: str = "raw",
+    *,
+    pcm: bytes | None = None,
+) -> dict:
+    """Transcribe audio. Pass `pcm` to skip a redundant ffmpeg decode."""
+    if pcm is None:
+        if data is None:
+            raise ValueError("transcribe requires data or pcm")
+        pcm = decode_to_pcm16(data)
     duration = duration_sec(pcm)
     chunk_bytes = MAX_CHUNK_SEC * SAMPLE_RATE * BYTES_PER_SAMPLE
 

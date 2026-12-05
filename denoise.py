@@ -104,8 +104,15 @@ def _spectral_gate_pcm(
     window = np.hanning(n_fft).astype(np.float32)
     pad = n_fft
     xp = np.pad(x, (pad, pad))
-    frames = [xp[s:s + n_fft] * window for s in range(0, xp.size - n_fft + 1, hop)]
-    spec = np.fft.rfft(np.stack(frames), axis=1)
+    # Same STFT framing as before, without a Python list of frames.
+    n_frames = (xp.size - n_fft) // hop + 1
+    if n_frames < 1:
+        return pcm
+    shape = (n_frames, n_fft)
+    strides = (xp.strides[0] * hop, xp.strides[0])
+    framed = np.lib.stride_tricks.as_strided(xp, shape=shape, strides=strides)
+    framed = np.array(framed, dtype=np.float32, copy=True) * window
+    spec = np.fft.rfft(framed, axis=1)
     mag = np.abs(spec)
     frame_e = np.sum(mag ** 2, axis=1)
     k = max(1, int(0.15 * frame_e.size))
@@ -114,12 +121,13 @@ def _spectral_gate_pcm(
     snr_like = mag / noise
     mask = (snr_like / (snr_like + 1.0)) ** strength
     mask = np.clip(mask, floor, 1.0)
-    cleaned = np.fft.irfft(spec * mask, n=n_fft, axis=1)
+    cleaned = np.fft.irfft(spec * mask, n=n_fft, axis=1) * window
     out = np.zeros(xp.size, dtype=np.float32)
     wsum = np.zeros(xp.size, dtype=np.float32)
-    for i, start in enumerate(range(0, xp.size - n_fft + 1, hop)):
-        out[start:start + n_fft] += cleaned[i] * window
-        wsum[start:start + n_fft] += window ** 2
+    win_sq = window ** 2
+    for i, start in enumerate(range(0, n_frames * hop, hop)):
+        out[start:start + n_fft] += cleaned[i]
+        wsum[start:start + n_fft] += win_sq
     y = (out / np.maximum(wsum, 1e-8))[pad:pad + x.size]
     # Match original loudness so preview stays comparable
     rms_in = float(np.sqrt(np.mean(x ** 2)) + 1e-8)

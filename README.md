@@ -51,12 +51,14 @@ Przy pierwszym `analyze` / RAG pobiorą się modele (sentence-transformers, wagi
 
 | Objaw | Co zrobić |
 |-------|-----------|
+| `uv sync` wisi / pada (torch ~0.5–1 GB) | Python **3.10/3.11**, dobry net; na słabym Macu ustaw `DIARIZATION_DEVICE=cpu` w `.env` |
 | `No module named 'chromadb'` (albo inne braki) | `uv sync` w katalogu projektu |
-| `onnxruntime` / brak wheel na 3.10 | masz stary lock albo zły Python — użyj 3.10/3.11 i `uv sync` (w `pyproject.toml` jest override) |
-| `HF_TOKEN is not set` | plik `.env` w rootcie repo z `HF_TOKEN=...` |
-| błąd ładowania pyannote | zaakceptuj warunki modelu na HF, token z uprawnieniem read |
+| `onnxruntime` / brak wheel | stary lock albo zły Python — użyj 3.10/3.11 i `uv sync` (w `pyproject.toml` jest override) |
+| `HF_TOKEN is not set` | `.env` w rootcie repo (`cp .env.example .env`) + token; bez tego diarizacja nie wstanie |
+| błąd ładowania pyannote | zaakceptuj warunki modelu na HF, token z read; pierwsze pobranie wag jest duże |
 | ASR 502 / timeout | sprawdź `ASR_URL` w `/health` — tunnel organizatorów mógł paść |
 | port zajęty | inna apka na tym porcie → `--port 8002` |
+| opcjonalny `noisereduce` | nie jest w core deps; UI denoise = spectral_gate. `uv sync --extra denoise` tylko gdy `DENOISE_BACKEND=noisereduce` |
 
 ## Dev notes
 

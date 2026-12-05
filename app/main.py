@@ -1,4 +1,5 @@
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -9,8 +10,6 @@ from fastapi.responses import FileResponse, Response
 
 from app import asr, diarization, export_eval, pipeline
 from app.audio import decode_to_pcm16, pcm16_to_wav
-from denoise import denoise_pcm16
-from rag import MeetingRag
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 STATIC_DIR = Path(__file__).parent / "static"
@@ -18,12 +17,16 @@ SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR", Path.home() / "Downloads" / "REHEAR"
 EVAL_OUT_DIR = Path(os.getenv("EVAL_OUT_DIR", Path(__file__).resolve().parent.parent / "evaluate" / "results"))
 
 app = FastAPI(title="RE:HEAR")
-meeting_rags: dict[str, MeetingRag] = {}
+# meeting_id -> shared MeetingRag (one encoder + Chroma client for the process)
+meeting_rags: dict[str, object] = {}
 # Display-only labels. Never rewrite utterances / diarization / eval / Chroma speaker IDs.
 meeting_aliases: dict[str, dict[str, str]] = {}
 # meeting_id -> {"original_wav": bytes, "denoised_wav": bytes|None}
 # Analysis always uses original; denoised is playback-only (lazy).
 meeting_audio: dict[str, dict] = {}
+
+_rag_lock = threading.Lock()
+_shared_rag = None
 
 
 class AskRequest(BaseModel):
@@ -34,12 +37,25 @@ class SpeakerAliasesRequest(BaseModel):
     aliases: dict[str, str]
 
 
-def _create_meeting_rag() -> tuple[str, MeetingRag]:
+def _get_shared_rag():
+    """One MeetingRag per process — avoids reloading MiniLM / reopening Chroma."""
+    global _shared_rag
+    if _shared_rag is not None:
+        return _shared_rag
+    with _rag_lock:
+        if _shared_rag is None:
+            from rag import MeetingRag
+
+            try:
+                _shared_rag = MeetingRag(persist_dir=os.getenv("RAG_PERSIST_DIR", "rag_hf_db"))
+            except Exception as e:
+                raise HTTPException(503, f"RAG initialization failed: {e}") from e
+        return _shared_rag
+
+
+def _register_meeting() -> tuple[str, object]:
     meeting_id = uuid.uuid4().hex
-    try:
-        rag = MeetingRag(persist_dir=os.getenv("RAG_PERSIST_DIR", "rag_hf_db"))
-    except Exception as e:
-        raise HTTPException(503, f"RAG initialization failed: {e}") from e
+    rag = _get_shared_rag()
     meeting_rags[meeting_id] = rag
     meeting_aliases[meeting_id] = {}
     return meeting_id, rag
@@ -88,7 +104,8 @@ def health():
         "asr_url": asr.ASR_URL,
         "asr_model": asr.MODEL_NAME,
         "diarization_model": diarization.DIARIZATION_MODEL,
-        "diarization_device": diarization.DEVICE,
+        # Don't import torch just for health — real device resolves on first diarize.
+        "diarization_device": os.getenv("DIARIZATION_DEVICE") or "auto",
         "hf_token_set": bool(os.getenv("HF_TOKEN")),
         "pipeline": "whisper_first",
         "eval_out_dir": str(EVAL_OUT_DIR),
@@ -117,15 +134,13 @@ def transcribe(
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
 ):
     data = _read_upload(file)
-    meeting_id, meeting_rag = _create_meeting_rag()
     try:
         result = asr.transcribe(data, language=language, audio_mode=audio_mode)
     except ValueError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except asr.ASRError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(502, str(e)) from e
+    meeting_id, meeting_rag = _register_meeting()
     try:
         meeting_rag.addTranscription(meeting_id, result.get("segments", []))
     except Exception as e:
@@ -149,24 +164,28 @@ def analyze(
 ):
     data = _read_upload(file)
     clip_id = Path(file.filename or "clip").stem
-    meeting_id, meeting_rag = _create_meeting_rag()
     try:
-        original_wav = pcm16_to_wav(decode_to_pcm16(data))
+        pcm = decode_to_pcm16(data)
+        original_wav = pcm16_to_wav(pcm)
     except ValueError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     try:
-        result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers)
+        # Single decode shared with ASR + diarization.
+        result = pipeline.analyze(
+            language=language,
+            audio_mode=audio_mode,
+            min_speakers=min_speakers,
+            max_speakers=max_speakers,
+            pcm=pcm,
+        )
     except ValueError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except diarization.DiarizationError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(503, str(e)) from e
     except asr.ASRError as e:
-        _drop_meeting(meeting_id)
         raise HTTPException(502, str(e)) from e
 
+    meeting_id, meeting_rag = _register_meeting()
     try:
         meeting_rag.addTranscription(meeting_id, result.get("utterances", []))
     except Exception as e:
@@ -221,6 +240,8 @@ def get_meeting_audio_denoised(meeting_id: str):
         raise HTTPException(404, "Meeting audio not found; analyze again")
     if not stored.get("denoised_wav"):
         try:
+            from denoise import denoise_pcm16
+
             pcm = decode_to_pcm16(stored["original_wav"])
             out_pcm, backend = denoise_pcm16(pcm)
             stored["denoised_wav"] = pcm16_to_wav(out_pcm)

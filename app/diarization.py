@@ -4,17 +4,15 @@ import warnings
 from functools import lru_cache
 from pathlib import Path
 
-import torch
-
 from app.audio import SAMPLE_RATE, pcm16_to_float
 
 warnings.filterwarnings("ignore", module="pyannote")
 warnings.filterwarnings("ignore", module="torchaudio")
 
 DIARIZATION_MODEL = os.getenv("DIARIZATION_MODEL", "pyannote/speaker-diarization-community-1")
-DEVICE = os.getenv("DIARIZATION_DEVICE", "mps" if torch.backends.mps.is_available() else "cpu")
 
 _lock = threading.Lock()
+_device_resolved: str | None = None
 
 
 class DiarizationError(RuntimeError):
@@ -23,6 +21,35 @@ class DiarizationError(RuntimeError):
 
 # Backwards-compatible alias used by /health and the UI.
 MODEL_NAME = DIARIZATION_MODEL
+
+
+def get_device() -> str:
+    """Resolve device lazily so importing this module does not pull torch."""
+    global _device_resolved
+    if _device_resolved is not None:
+        return _device_resolved
+    env = os.getenv("DIARIZATION_DEVICE")
+    if env:
+        _device_resolved = env
+        return _device_resolved
+    import torch
+
+    _device_resolved = "mps" if torch.backends.mps.is_available() else "cpu"
+    return _device_resolved
+
+
+class _DeviceProxy:
+    """Stringifies to the resolved device; avoids importing torch at module load."""
+
+    def __str__(self) -> str:
+        return get_device()
+
+    def __repr__(self) -> str:
+        return get_device()
+
+
+# /health and callers may use str(DEVICE) or f"{DEVICE}".
+DEVICE = _DeviceProxy()
 
 
 def _token() -> str:
@@ -34,6 +61,7 @@ def _token() -> str:
 
 @lru_cache(maxsize=1)
 def get_pipeline():
+    import torch
     from pyannote.audio import Pipeline
 
     pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL, token=_token())
@@ -41,11 +69,13 @@ def get_pipeline():
         raise DiarizationError(
             f"Could not load {DIARIZATION_MODEL}. Accept its terms on huggingface.co."
         )
-    pipeline.to(torch.device(DEVICE))
+    pipeline.to(torch.device(get_device()))
     return pipeline
 
 
 def _waveform(pcm: bytes) -> dict:
+    import torch
+
     return {"waveform": torch.from_numpy(pcm16_to_float(pcm)).unsqueeze(0), "sample_rate": SAMPLE_RATE}
 
 
@@ -76,12 +106,15 @@ def diarize(pcm: bytes, min_speakers: int | None = None, max_speakers: int | Non
     exclusive = getattr(output, "exclusive_speaker_diarization", None)
     full = getattr(output, "speaker_diarization", output)
 
-    result = _summarize(exclusive if exclusive is not None else full)
     if exclusive is not None:
+        result = _summarize(exclusive)
+        full_summary = _summarize(full)
         # Keep overlap bands from the overlap-aware annotation for display only.
-        result["overlaps"] = _summarize(full)["overlaps"]
-        result["speakers"] = sorted(set(result["speakers"]) | set(_summarize(full)["speakers"]))
-    return result
+        result["overlaps"] = full_summary["overlaps"]
+        result["speakers"] = sorted(set(result["speakers"]) | set(full_summary["speakers"]))
+        return result
+    return _summarize(full)
+
 
 
 def from_rttm(path: Path) -> dict:

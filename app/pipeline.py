@@ -290,19 +290,31 @@ def _whisper_log(segments: list[dict], text: str) -> dict:
     }
 
 
-def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
-            min_speakers: int | None = 1, max_speakers: int | None = 4) -> dict:
+def analyze(
+    data: bytes | None = None,
+    language: str = "en",
+    audio_mode: str = "raw",
+    min_speakers: int | None = 1,
+    max_speakers: int | None = 4,
+    *,
+    pcm: bytes | None = None,
+) -> dict:
     """Whisper on full mix → assign ASR segments to pyannote speakers by time overlap.
 
     Always uses the original upload — denoise is playback-only in the UI.
+    Pass `pcm` (16 kHz mono PCM16) to avoid decoding the upload more than once.
     """
     t_start = time.perf_counter()
-    pcm = decode_to_pcm16(data)
+    if pcm is None:
+        if data is None:
+            raise ValueError("analyze requires data or pcm")
+        pcm = decode_to_pcm16(data)
     total = duration_sec(pcm)
 
     t0 = time.perf_counter()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_asr = pool.submit(asr.transcribe, data, language, audio_mode)
+        # Reuse decoded PCM — no second/third ffmpeg pass.
+        fut_asr = pool.submit(asr.transcribe, None, language, audio_mode, pcm=pcm)
         fut_diar = pool.submit(diarization.diarize, pcm, min_speakers, max_speakers)
         transcript = fut_asr.result()
         diar = fut_diar.result()

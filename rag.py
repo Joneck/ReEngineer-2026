@@ -23,9 +23,6 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-import chromadb
-from openai import OpenAI
-from sentence_transformers import SentenceTransformer
 
 
 def _format_ts(seconds: float) -> str:
@@ -36,7 +33,22 @@ def _format_ts(seconds: float) -> str:
 
 @lru_cache(maxsize=2)
 def _load_encoder(model_name: str):
+    # Heavy: torch + transformers — only on first RAG use, not at uvicorn import.
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(model_name)
+
+
+@lru_cache(maxsize=1)
+def _openai_client():
+    from openai import OpenAI
+
+    return OpenAI(
+        base_url=os.getenv("RAG_API_BASE_URL", "https://shower-disco-fraction-hunting.trycloudflare.com/v1"),
+        api_key=os.getenv("RAG_API_KEY", "reengineer"),
+        timeout=110.0,
+        max_retries=0,
+    )
 
 
 class MeetingRAG:
@@ -48,6 +60,8 @@ class MeetingRAG:
         hf_embed_model: str = "all-MiniLM-L6-v2",
         chat_model: str | None = None,
     ):
+        import chromadb
+
         self.encoder = _load_encoder(hf_embed_model)
         self.chat_model = chat_model or os.getenv("RAG_CHAT_MODEL", "gpt-oss-local")
 
@@ -187,13 +201,7 @@ class MeetingRAG:
             f"Question:\n{question}"
         )
 
-        client = OpenAI(
-            base_url=os.getenv("RAG_API_BASE_URL", "https://shower-disco-fraction-hunting.trycloudflare.com/v1"),
-            api_key=os.getenv("RAG_API_KEY", "reengineer"),
-            timeout=110.0,
-            max_retries=0,
-        )
-        response = client.chat.completions.create(
+        response = _openai_client().chat.completions.create(
             model=self.chat_model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=256,
