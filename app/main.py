@@ -36,7 +36,6 @@ def health():
         "asr_url": asr.ASR_URL,
         "asr_model": asr.MODEL_NAME,
         "diarization_model": diarization.DIARIZATION_MODEL,
-        "separation_model": diarization.SEPARATION_MODEL,
         "diarization_device": diarization.DEVICE,
         "hf_token_set": bool(os.getenv("HF_TOKEN")),
     }
@@ -80,7 +79,7 @@ def analyze(
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
     min_speakers: int = Form(1),
     max_speakers: int = Form(4),
-    mode: Literal["separate", "cut", "reference"] = Form("separate"),
+    mode: Literal["cut", "whisper_first", "reference"] = Form("cut"),
 ):
     data = _read_upload(file)
     reference = None
