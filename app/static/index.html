@@ -59,11 +59,7 @@
   <span style="color:var(--muted)">lub</span>
   <input type="file" id="file" accept="audio/*">
   <select id="language"><option value="en">en</option><option value="pl">pl</option><option value="auto">auto</option></select>
-  <select id="mode">
-    <option value="cut" selected>tryb: pyannote → Whisper (wycinki)</option>
-    <option value="whisper_first">tryb: Whisper całość → pyannote</option>
-    <option value="reference">tryb: wzorzec rttm + wycinki</option>
-  </select>
+  <span style="color:var(--muted);font-size:13px">Whisper → pyannote</span>
   <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
   <button id="go">Analizuj</button>
   <span id="status"></span>
@@ -107,10 +103,7 @@ async function getAudio() {
 
 async function run() {
   $('go').disabled = true;
-  const mode = $('mode').value;
-  $('status').textContent = mode === 'whisper_first'
-    ? 'Analizuję (Whisper całość + pyannote)…'
-    : 'Analizuję (pyannote + Whisper wycinki)…';
+  $('status').textContent = 'Analizuję (Whisper całość → pyannote)…';
   try {
     const { blob, name } = await getAudio();
     audio.src = URL.createObjectURL(blob);
@@ -118,7 +111,6 @@ async function run() {
     fd.append('file', blob, name);
     fd.append('language', $('language').value);
     fd.append('max_speakers', $('maxSpk').value);
-    fd.append('mode', mode);
     const resp = await fetch('/analyze', { method: 'POST', body: fd });
     const body = await resp.json();
     if (!resp.ok) {
@@ -130,7 +122,8 @@ async function run() {
     }
     result = body;
     render();
-    $('status').textContent = `Gotowe w ${body.processing.total_sec} s`;
+    const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
+    $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
   } catch (e) {
     $('status').textContent = 'Błąd: ' + e.message;
   } finally {
@@ -156,9 +149,10 @@ function renderSummary() {
     <span>Mówcy: <b>${result.speakers.length}</b></span>
     <span>Mowa jednoczesna: <b>${result.overlap_total_sec.toFixed(1)} s</b> (${result.overlaps.length} fragm.)</span>
     <span>Wypowiedzi: <b>${result.utterances.length}</b></span>
-    <span>Tryb: <b>${esc(result.mode)}</b></span>
+    <span>Tryb: <b>Whisper → pyannote</b></span>
     <span>Model: <b>${esc(result.diarization_model)}</b></span>
     <span>Czas: diarizacja <b>${p.diarization_sec} s</b>, ASR <b>${p.asr_sec} s</b> (${p.asr_requests} zapytań)</span>
+    ${result.saved_path ? `<span>Eval JSON: <b>${esc(result.saved_path)}</b></span>` : ''}
   </div>`;
 }
 

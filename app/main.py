@@ -5,12 +5,12 @@ from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from app import asr, diarization, pipeline
+from app import asr, diarization, export_eval, pipeline
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 STATIC_DIR = Path(__file__).parent / "static"
 SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR", Path.home() / "Downloads" / "REHEAR" / "audio"))
-RTTM_DIR = Path(os.getenv("RTTM_DIR", Path.home() / "Downloads" / "REHEAR" / "rttm"))
+EVAL_OUT_DIR = Path(os.getenv("EVAL_OUT_DIR", Path(__file__).resolve().parent.parent / "evaluate" / "results"))
 
 app = FastAPI(title="RE:HEAR")
 
@@ -38,6 +38,8 @@ def health():
         "diarization_model": diarization.DIARIZATION_MODEL,
         "diarization_device": diarization.DEVICE,
         "hf_token_set": bool(os.getenv("HF_TOKEN")),
+        "pipeline": "whisper_first",
+        "eval_out_dir": str(EVAL_OUT_DIR),
     }
 
 
@@ -79,21 +81,25 @@ def analyze(
     audio_mode: Literal["raw", "enhanced"] = Form("raw"),
     min_speakers: int = Form(1),
     max_speakers: int = Form(4),
-    mode: Literal["cut", "whisper_first", "reference"] = Form("cut"),
 ):
     data = _read_upload(file)
-    reference = None
-    if mode == "reference":
-        rttm = RTTM_DIR / f"{Path(file.filename or '').stem}.rttm"
-        if not rttm.is_file():
-            raise HTTPException(404, f"No reference RTTM for {file.filename}")
-        reference = diarization.from_rttm(rttm)
+    clip_id = Path(file.filename or "clip").stem
     try:
-        result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers, reference, mode)
+        result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers)
     except ValueError as e:
         raise HTTPException(422, f"Could not decode audio: {e}") from e
     except diarization.DiarizationError as e:
         raise HTTPException(503, str(e)) from e
     except asr.ASRError as e:
         raise HTTPException(502, str(e)) from e
-    return {"filename": file.filename, **result}
+
+    pcm = result.pop("pcm", None)
+    eval_doc = export_eval.to_eval_result(result, clip_id, pcm=pcm)
+    saved = export_eval.save_eval_result(eval_doc, EVAL_OUT_DIR)
+
+    return {
+        "filename": file.filename,
+        "saved_path": str(saved),
+        "eval_result": eval_doc,
+        **result,
+    }

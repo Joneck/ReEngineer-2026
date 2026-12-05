@@ -1,0 +1,42 @@
+{
+  "id": "hear_p_005",
+  "mock": false,
+  "quality": {
+    "snr_db": null,
+    "clipping": false,
+    "silence_pct": 12.1
+  },
+  "timings_ms": {
+    "normalize": 0,
+    "denoise": 0,
+    "diarization": 2080,
+    "asr": 2000
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.0,
+      "end": 29.76,
+      "text": "Here is the opening, acquaintance, tool training. Well, the tools, I think we already, I guess the tool is really our computer, as far as I can see. We get, each of us will get instructions and we'll take it from there. Project plan that falls under the same heading pretty much. I don't think we have any great discussion at this point.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 29.76,
+      "end": 48.76,
+      "text": "Here is what this thing should be. This thing we are going to design. It's a new remote control. Should be original, trendy, and of course user-friendly. So maybe you want to make some notes of that.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 59.76,
+      "end": 60.0,
+      "text": "Thank you.",
+      "flags": []
+    }
+  ]
+}

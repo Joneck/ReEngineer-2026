@@ -1,0 +1,67 @@
+{
+  "id": "hear_p_002",
+  "mock": false,
+  "quality": {
+    "snr_db": null,
+    "clipping": false,
+    "silence_pct": 66.2
+  },
+  "timings_ms": {
+    "normalize": 0,
+    "denoise": 0,
+    "diarization": 3230,
+    "asr": 3140
+  },
+  "segments": [
+    {
+      "speaker": "SPK_0",
+      "start": 0.0,
+      "end": 4.0,
+      "text": "Okay, go with that next. Yeah, it's so easy.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 12.0,
+      "end": 14.0,
+      "text": "So basically we've got to go and just do it.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 18.0,
+      "end": 22.0,
+      "text": "Weekend, weekend's still four days after that. Yeah, four.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 22.0,
+      "end": 45.0,
+      "text": "Still at the bottom of the mountain. I mean, I was a little bit too. I don't know if you have that much to do. Well, should you probably want to explore any other... How to quantify a razor? I can't remember what I'm supposed to do, by the way.",
+      "flags": [
+        "overlap"
+      ]
+    },
+    {
+      "speaker": "SPK_1",
+      "start": 45.0,
+      "end": 48.0,
+      "text": "Am I supposed to be going to move on to the other side?",
+      "flags": []
+    },
+    {
+      "speaker": "SPK_0",
+      "start": 56.0,
+      "end": 59.6,
+      "text": "Mm-hmm.",
+      "flags": []
+    }
+  ]
+}
