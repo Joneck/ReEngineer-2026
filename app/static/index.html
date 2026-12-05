@@ -70,6 +70,17 @@
   .chat-evidence button { background:#242a36; border-color:#3a4354; font-size:12px; }
   #chatForm { display:flex; gap:8px; }
   #chatQuestion { flex:1; min-width:0; padding:9px 10px; }
+  .row-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .row-head h3 { margin:0; flex:1; min-width:120px; }
+  button.secondary { background:#242a36; border-color:#3a4354; }
+  button.secondary:hover { border-color:#5a6578; }
+  #reportPanel pre {
+    white-space:pre-wrap; overflow-wrap:anywhere; margin:0;
+    font:13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color:var(--text); max-height:480px; overflow:auto;
+    background:#11141a; border:1px solid var(--line); border-radius:8px; padding:12px 14px;
+  }
+  .report-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
 </style>
 </head>
 <body>
@@ -88,6 +99,15 @@
     <audio id="audio" controls></audio>
   </div>
   <div class="panel" id="transcript" hidden></div>
+  <div class="panel" id="reportPanel" hidden>
+    <div class="row-head">
+      <h3>Raport transkrypcji</h3>
+      <button type="button" class="secondary" id="reportTxt">Pobierz TXT</button>
+      <button type="button" class="secondary" id="reportCsv">Pobierz CSV</button>
+      <button type="button" class="secondary" id="reportJson">Pobierz JSON</button>
+    </div>
+    <pre id="reportBody"></pre>
+  </div>
   <section class="panel" id="chatPanel" hidden>
     <h3 style="margin-top:0">Zapytaj o nagranie</h3>
     <div id="chatMessages" aria-live="polite"></div>
@@ -152,6 +172,7 @@ function onAliasEdit(speakerId, value, commit) {
   speakerAliases[speakerId] = next;
   // Re-render labels only — do not touch result.utterances / speakers IDs.
   renderTranscript();
+  if (!$('reportPanel').hidden) $('reportBody').textContent = buildReportTxt();
   const bands = $('timeline')?.querySelectorAll('.band');
   if (bands && result) {
     result.overlaps.forEach((o, i) => {
@@ -186,6 +207,8 @@ async function run() {
     initAliases(body.speakers, body.speaker_aliases);
     $('chatMessages').replaceChildren();
     $('chatPanel').hidden = !meetingId;
+    $('reportPanel').hidden = true;
+    $('reportBody').textContent = '';
     render();
     const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
     $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
@@ -273,6 +296,125 @@ function uttHtml(u, showSpeaker = true) {
   return `<div class="utt" data-id="${u.id}"><span class="dash">–</span><span class="time">[${fmt(u.start)}–${fmt(u.end)}]</span>${spk}<span class="text">${text}${flag}</span></div>`;
 }
 
+function utterancePlainText(u) {
+  if ((u.flags || []).includes('likely_noise')) {
+    return `delikatny odgłos / szum (${u.rms_rel_db} dB względem typowej mowy), bez transkrypcji`;
+  }
+  if (u.asr_skipped) return 'krótka wypowiedź (< 0.6 s), bez transkrypcji';
+  if (!(u.text || '').trim()) return 'nie rozpoznano mowy';
+  return String(u.text).trim();
+}
+
+function utteranceFlagsPlain(u) {
+  const parts = [];
+  const withNames = (u.overlap_with || []).map(displayName).join(', ');
+  if (u.overlap_ratio > 0) {
+    parts.push(`nakładanie ${Math.round(u.overlap_ratio * 100)}%${withNames ? ' z ' + withNames : ''}`);
+  }
+  if ((u.flags || []).includes('likely_noise')) parts.push('delikatny odgłos / szum');
+  if ((u.flags || []).includes('possible_hallucination')) parts.push('możliwe zmyślenie ASR');
+  if ((u.flags || []).includes('very_quiet')) parts.push('bardzo cichy');
+  return parts;
+}
+
+function orderedUtterances() {
+  return [...(result.utterances || [])].sort((a, b) => a.start - b.start || a.id - b.id);
+}
+
+function buildReportTxt() {
+  const lines = [
+    'RE:HEAR — raport transkrypcji',
+    `Plik: ${result.filename || ''}`,
+    `Długość: ${fmt(result.duration_sec)}`,
+    `Meeting ID: ${meetingId || ''}`,
+    '',
+    'Transkrypcja',
+    '',
+  ];
+  for (const u of orderedUtterances()) {
+    const flags = utteranceFlagsPlain(u);
+    const body = utterancePlainText(u) + (flags.length ? ' ' + flags.join(' · ') : '');
+    lines.push('–');
+    lines.push(`[${fmt(u.start)}–${fmt(u.end)}]`);
+    lines.push(`${displayName(u.speaker)}:`);
+    lines.push(body);
+    lines.push('');
+  }
+  return lines.join('\n').trim() + '\n';
+}
+
+function csvEscape(value) {
+  const s = String(value ?? '');
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function buildReportCsv() {
+  const header = ['id', 'speaker_id', 'speaker', 'start_sec', 'end_sec', 'text', 'flags'];
+  const rows = [header.join(',')];
+  for (const u of orderedUtterances()) {
+    rows.push([
+      u.id,
+      u.speaker,
+      displayName(u.speaker),
+      Number(u.start).toFixed(3),
+      Number(u.end).toFixed(3),
+      utterancePlainText(u),
+      utteranceFlagsPlain(u).join('; '),
+    ].map(csvEscape).join(','));
+  }
+  return rows.join('\n') + '\n';
+}
+
+function buildReportJson() {
+  return JSON.stringify({
+    filename: result.filename || null,
+    meeting_id: meetingId,
+    duration_sec: result.duration_sec,
+    speaker_aliases: { ...speakerAliases },
+    speakers: (result.speakers || []).map(id => ({
+      id,
+      display_name: displayName(id),
+    })),
+    processing: result.processing || null,
+    overlap_total_sec: result.overlap_total_sec,
+    utterances: orderedUtterances().map(u => ({
+      id: u.id,
+      speaker_id: u.speaker,
+      speaker: displayName(u.speaker),
+      start: u.start,
+      end: u.end,
+      text: utterancePlainText(u),
+      flags: utteranceFlagsPlain(u),
+      overlap_ratio: u.overlap_ratio,
+      overlap_with: (u.overlap_with || []).map(displayName),
+    })),
+  }, null, 2) + '\n';
+}
+
+function reportBaseName() {
+  const raw = String(result.filename || meetingId || 'rehear').replace(/\.[^.]+$/, '');
+  return raw.replace(/[^\w.\-]+/g, '_') || 'rehear';
+}
+
+function downloadBlob(filename, mime, content) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function showReport() {
+  if (!result) return;
+  const txt = buildReportTxt();
+  $('reportBody').textContent = txt;
+  $('reportPanel').hidden = false;
+  $('reportPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function renderTranscript() {
   const byId = Object.fromEntries(result.utterances.map(u => [u.id, u]));
   const html = result.groups.map(g => {
@@ -288,8 +430,18 @@ function renderTranscript() {
     </div>`;
   }).join('');
   $('transcript').hidden = false;
-  $('transcript').innerHTML = `<h3 style="margin-top:0">Transkrypcja</h3>${html}`;
+  $('transcript').innerHTML = `<div class="row-head">
+    <h3>Transkrypcja</h3>
+    <button type="button" id="genReport">Generuj raport</button>
+    <button type="button" class="secondary" id="dlTxt">TXT</button>
+    <button type="button" class="secondary" id="dlCsv">CSV</button>
+    <button type="button" class="secondary" id="dlJson">JSON</button>
+  </div>${html}`;
   $('transcript').querySelectorAll('.utt').forEach(el => el.onclick = () => play(+el.dataset.id));
+  $('genReport').onclick = showReport;
+  $('dlTxt').onclick = () => downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
+  $('dlCsv').onclick = () => downloadBlob(`${reportBaseName()}_transcript.csv`, 'text/csv;charset=utf-8', buildReportCsv());
+  $('dlJson').onclick = () => downloadBlob(`${reportBaseName()}_transcript.json`, 'application/json;charset=utf-8', buildReportJson());
 }
 
 function play(id) {
@@ -371,6 +523,18 @@ function tick() {
 
 $('go').onclick = run;
 $('chatForm').addEventListener('submit', askQuestion);
+$('reportTxt').onclick = () => {
+  if (!result) return;
+  downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
+};
+$('reportCsv').onclick = () => {
+  if (!result) return;
+  downloadBlob(`${reportBaseName()}_transcript.csv`, 'text/csv;charset=utf-8', buildReportCsv());
+};
+$('reportJson').onclick = () => {
+  if (!result) return;
+  downloadBlob(`${reportBaseName()}_transcript.json`, 'application/json;charset=utf-8', buildReportJson());
+};
 requestAnimationFrame(tick);
 </script>
 </body>
