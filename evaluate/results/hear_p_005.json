@@ -2,15 +2,15 @@
   "id": "hear_p_005",
   "mock": false,
   "quality": {
-    "snr_db": null,
+    "snr_db": 16.1,
     "clipping": false,
     "silence_pct": 12.1
   },
   "timings_ms": {
     "normalize": 0,
     "denoise": 0,
-    "diarization": 2980,
-    "asr": 2900
+    "diarization": 3610,
+    "asr": 3530
   },
   "segments": [
     {

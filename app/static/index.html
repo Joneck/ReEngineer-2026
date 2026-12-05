@@ -12,12 +12,45 @@
   select, input, button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; }
   button { cursor:pointer; background:#2b59ff; border-color:#2b59ff; }
   button:disabled { opacity:.5; cursor:default; }
-  main { padding:16px 24px; max-width:1300px; }
+  main { padding:16px 24px; max-width:1600px; margin:0 auto; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
   #status { color:var(--muted); }
   .stats { display:flex; gap:24px; flex-wrap:wrap; color:var(--muted); }
   .stats b { color:var(--text); }
   audio { width:100%; margin-top:8px; }
+
+  .workspace {
+    display:grid;
+    grid-template-columns: 1fr;
+    gap:16px;
+    align-items:start;
+  }
+  .workspace.has-chat {
+    grid-template-columns: 2fr 1fr;
+  }
+  .workspace-left, .workspace-right { min-width:0; }
+  .workspace-left .panel:last-child { margin-bottom:0; }
+  .workspace-right {
+    display:none;
+    position:sticky;
+    top:16px;
+    align-self:start;
+  }
+  .workspace.has-chat .workspace-right { display:block; }
+  .workspace-right .panel {
+    margin-bottom:0;
+    display:flex;
+    flex-direction:column;
+    max-height:calc(100vh - 32px);
+    min-height:420px;
+  }
+  #summary { grid-column:1 / -1; }
+
+  @media (max-width:980px) {
+    .workspace, .workspace.has-chat { grid-template-columns:1fr; }
+    .workspace-right { position:static; }
+    .workspace-right .panel { max-height:none; min-height:0; }
+  }
 
   .timeline { position:relative; }
   .lane { display:flex; align-items:center; gap:10px; min-height:52px; margin-bottom:8px; }
@@ -61,14 +94,17 @@
   .cols { display:grid; gap:8px; }
   .col { border-left:3px solid; padding-left:6px; }
   .col-title { font-size:12px; font-weight:700; margin-bottom:2px; }
-  #chatPanel { max-width:900px; }
-  #chatMessages { display:flex; flex-direction:column; gap:10px; max-height:420px; overflow:auto; margin:12px 0; }
+  #chatPanel h3 { margin-top:0; flex:none; }
+  #chatMessages {
+    display:flex; flex-direction:column; gap:10px;
+    flex:1; min-height:0; overflow:auto; margin:12px 0;
+  }
   .chat-message { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px 12px; border-radius:8px; background:#20242d; }
   .chat-message.user { align-self:flex-end; background:#243b70; max-width:85%; }
   .chat-message.assistant { align-self:flex-start; max-width:95%; }
   .chat-evidence { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .chat-evidence button { background:#242a36; border-color:#3a4354; font-size:12px; }
-  #chatForm { display:flex; gap:8px; }
+  #chatForm { display:flex; gap:8px; flex:none; }
   #chatQuestion { flex:1; min-width:0; padding:9px 10px; }
   .row-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
   .row-head h3 { margin:0; flex:1; min-width:120px; }
@@ -92,30 +128,35 @@
   <span id="status"></span>
 </header>
 <main>
-  <div class="panel" id="summary" hidden></div>
-  <div class="panel" id="timelinePanel" hidden>
-    <div class="timeline" id="timeline"></div>
-    <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać · nazwa z lewej to tylko etykieta (nie zmienia analizy)</div>
-    <audio id="audio" controls></audio>
-  </div>
-  <div class="panel" id="transcript" hidden></div>
-  <div class="panel" id="reportPanel" hidden>
-    <div class="row-head">
-      <h3>Raport transkrypcji</h3>
-      <button type="button" class="secondary" id="reportTxt">Pobierz TXT</button>
-      <button type="button" class="secondary" id="reportCsv">Pobierz CSV</button>
-      <button type="button" class="secondary" id="reportJson">Pobierz JSON</button>
+  <div class="workspace" id="workspace">
+    <div class="panel" id="summary" hidden></div>
+
+    <div class="workspace-left">
+      <div class="panel" id="timelinePanel" hidden>
+        <div class="timeline" id="timeline"></div>
+        <div class="legend"><i></i>kilka osób mówi jednocześnie · kliknij blok, aby odsłuchać · nazwa z lewej to tylko etykieta (nie zmienia analizy)</div>
+        <div class="row-head" id="audioSourceRow" style="margin-top:10px;margin-bottom:6px" hidden>
+          <span style="color:var(--muted);font-size:12px">Odtwarzanie:</span>
+          <button type="button" class="secondary" id="playOriginal">Oryginał (analiza)</button>
+          <button type="button" class="secondary" id="playDenoised">Odszumione (tylko odsłuch)</button>
+        </div>
+        <audio id="audio" controls></audio>
+      </div>
+      <div class="panel" id="transcript" hidden></div>
     </div>
-    <pre id="reportBody"></pre>
+
+    <div class="workspace-right" id="workspaceRight" hidden>
+      <section class="panel" id="chatPanel">
+        <h3>Zadaj pytanie do nagrania</h3>
+        <div id="chatMessages" aria-live="polite"></div>
+        <form id="chatForm">
+          <input id="chatQuestion" type="text" placeholder="Zadaj pytanie o treść spotkania…" autocomplete="off" required>
+          <button id="chatSend" type="submit">Wyślij</button>
+        </form>
+      </section>
+    </div>
+
   </div>
-  <section class="panel" id="chatPanel" hidden>
-    <h3 style="margin-top:0">Zapytaj o nagranie</h3>
-    <div id="chatMessages" aria-live="polite"></div>
-    <form id="chatForm">
-      <input id="chatQuestion" type="text" placeholder="Zadaj pytanie o treść spotkania…" autocomplete="off" required>
-      <button id="chatSend" type="submit">Wyślij</button>
-    </form>
-  </section>
 </main>
 <script>
 const COLORS = ['#4f8cff', '#ff8c42', '#3ecf8e', '#c77dff', '#ffd166', '#4dd4e0', '#f472b6', '#a3e635'];
@@ -172,7 +213,6 @@ function onAliasEdit(speakerId, value, commit) {
   speakerAliases[speakerId] = next;
   // Re-render labels only — do not touch result.utterances / speakers IDs.
   renderTranscript();
-  if (!$('reportPanel').hidden) $('reportBody').textContent = buildReportTxt();
   const bands = $('timeline')?.querySelectorAll('.band');
   if (bands && result) {
     result.overlaps.forEach((o, i) => {
@@ -183,11 +223,29 @@ function onAliasEdit(speakerId, value, commit) {
   if (commit) syncAliases();
 }
 
+function setAudioSource(kind) {
+  if (!meetingId) return;
+  const bust = `t=${Date.now()}`;
+  const path = kind === 'denoised'
+    ? `/meetings/${encodeURIComponent(meetingId)}/audio/denoised`
+    : `/meetings/${encodeURIComponent(meetingId)}/audio/original`;
+  audio.src = `${path}?${bust}`;
+  const dnBtn = $('playDenoised');
+  const origBtn = $('playOriginal');
+  if (dnBtn && origBtn) {
+    origBtn.style.outline = kind === 'original' ? '1px solid #4f8cff' : '';
+    dnBtn.style.outline = kind === 'denoised' ? '1px solid #4f8cff' : '';
+  }
+}
+
 async function run() {
   $('go').disabled = true;
   $('status').textContent = 'Analizuję…';
+  $('workspace').classList.remove('has-chat');
+  $('workspaceRight').hidden = true;
   try {
     const { blob, name } = getAudio();
+    // Temporary preview while analyzing; replaced by server audio after success.
     audio.src = URL.createObjectURL(blob);
     const fd = new FormData();
     fd.append('file', blob, name);
@@ -206,9 +264,11 @@ async function run() {
     meetingId = body.meeting_id;
     initAliases(body.speakers, body.speaker_aliases);
     $('chatMessages').replaceChildren();
-    $('chatPanel').hidden = !meetingId;
-    $('reportPanel').hidden = true;
-    $('reportBody').textContent = '';
+    $('workspace').classList.toggle('has-chat', !!meetingId);
+    $('workspaceRight').hidden = !meetingId;
+    // Pipeline always analyzed the original — default playback matches that.
+    $('audioSourceRow').hidden = false;
+    setAudioSource('original');
     render();
     const saved = body.saved_path ? ` · zapis: ${body.saved_path}` : '';
     $('status').textContent = `Gotowe w ${body.processing.total_sec} s${saved}`;
@@ -407,14 +467,6 @@ function downloadBlob(filename, mime, content) {
   URL.revokeObjectURL(url);
 }
 
-function showReport() {
-  if (!result) return;
-  const txt = buildReportTxt();
-  $('reportBody').textContent = txt;
-  $('reportPanel').hidden = false;
-  $('reportPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
 function renderTranscript() {
   const byId = Object.fromEntries(result.utterances.map(u => [u.id, u]));
   const html = result.groups.map(g => {
@@ -432,13 +484,11 @@ function renderTranscript() {
   $('transcript').hidden = false;
   $('transcript').innerHTML = `<div class="row-head">
     <h3>Transkrypcja</h3>
-    <button type="button" id="genReport">Generuj raport</button>
     <button type="button" class="secondary" id="dlTxt">TXT</button>
     <button type="button" class="secondary" id="dlCsv">CSV</button>
     <button type="button" class="secondary" id="dlJson">JSON</button>
   </div>${html}`;
   $('transcript').querySelectorAll('.utt').forEach(el => el.onclick = () => play(+el.dataset.id));
-  $('genReport').onclick = showReport;
   $('dlTxt').onclick = () => downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
   $('dlCsv').onclick = () => downloadBlob(`${reportBaseName()}_transcript.csv`, 'text/csv;charset=utf-8', buildReportCsv());
   $('dlJson').onclick = () => downloadBlob(`${reportBaseName()}_transcript.json`, 'application/json;charset=utf-8', buildReportJson());
@@ -522,19 +572,9 @@ function tick() {
 }
 
 $('go').onclick = run;
+$('playOriginal').onclick = () => setAudioSource('original');
+$('playDenoised').onclick = () => setAudioSource('denoised');
 $('chatForm').addEventListener('submit', askQuestion);
-$('reportTxt').onclick = () => {
-  if (!result) return;
-  downloadBlob(`${reportBaseName()}_transcript.txt`, 'text/plain;charset=utf-8', buildReportTxt());
-};
-$('reportCsv').onclick = () => {
-  if (!result) return;
-  downloadBlob(`${reportBaseName()}_transcript.csv`, 'text/csv;charset=utf-8', buildReportCsv());
-};
-$('reportJson').onclick = () => {
-  if (!result) return;
-  downloadBlob(`${reportBaseName()}_transcript.json`, 'application/json;charset=utf-8', buildReportJson());
-};
 requestAnimationFrame(tick);
 </script>
 </body>

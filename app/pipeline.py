@@ -189,7 +189,10 @@ def _whisper_log(segments: list[dict], text: str) -> dict:
 
 def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
             min_speakers: int | None = 1, max_speakers: int | None = 4) -> dict:
-    """Whisper on full mix → assign ASR segments to pyannote speakers by time overlap."""
+    """Whisper on full mix → assign ASR segments to pyannote speakers by time overlap.
+
+    Always uses the original upload — denoise is playback-only in the UI.
+    """
     t_start = time.perf_counter()
     pcm = decode_to_pcm16(data)
     total = duration_sec(pcm)

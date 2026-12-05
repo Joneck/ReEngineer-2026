@@ -5,9 +5,11 @@ from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app import asr, diarization, export_eval, pipeline
+from app.audio import decode_to_pcm16, pcm16_to_wav
+from denoise import denoise_pcm16
 from rag import MeetingRag
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -19,6 +21,9 @@ app = FastAPI(title="RE:HEAR")
 meeting_rags: dict[str, MeetingRag] = {}
 # Display-only labels. Never rewrite utterances / diarization / eval / Chroma speaker IDs.
 meeting_aliases: dict[str, dict[str, str]] = {}
+# meeting_id -> {"original_wav": bytes, "denoised_wav": bytes|None}
+# Analysis always uses original; denoised is playback-only (lazy).
+meeting_audio: dict[str, dict] = {}
 
 
 class AskRequest(BaseModel):
@@ -59,6 +64,7 @@ def _display_speaker(speaker_id: str, aliases: dict[str, str]) -> str:
 def _drop_meeting(meeting_id: str) -> None:
     meeting_rags.pop(meeting_id, None)
     meeting_aliases.pop(meeting_id, None)
+    meeting_audio.pop(meeting_id, None)
 
 
 def _read_upload(file: UploadFile) -> bytes:
@@ -145,6 +151,11 @@ def analyze(
     clip_id = Path(file.filename or "clip").stem
     meeting_id, meeting_rag = _create_meeting_rag()
     try:
+        original_wav = pcm16_to_wav(decode_to_pcm16(data))
+    except ValueError as e:
+        _drop_meeting(meeting_id)
+        raise HTTPException(422, f"Could not decode audio: {e}") from e
+    try:
         result = pipeline.analyze(data, language, audio_mode, min_speakers, max_speakers)
     except ValueError as e:
         _drop_meeting(meeting_id)
@@ -170,14 +181,60 @@ def analyze(
     for sid in result.get("speakers") or []:
         meeting_aliases[meeting_id].setdefault(str(sid), str(sid))
 
+    meeting_audio[meeting_id] = {
+        "original_wav": original_wav,
+        "denoised_wav": None,
+    }
+
     return {
         "filename": file.filename,
         "meeting_id": meeting_id,
         "saved_path": str(saved),
         "eval_result": eval_doc,
         "speaker_aliases": dict(meeting_aliases[meeting_id]),
+        "audio_url": f"/meetings/{meeting_id}/audio",
+        "audio_original_url": f"/meetings/{meeting_id}/audio/original",
+        "audio_denoised_url": f"/meetings/{meeting_id}/audio/denoised",
         **result,
     }
+
+
+@app.get("/meetings/{meeting_id}/audio")
+@app.get("/meetings/{meeting_id}/audio/original")
+def get_meeting_audio_original(meeting_id: str):
+    """Original upload audio — this is what the pipeline analyzed."""
+    stored = meeting_audio.get(meeting_id)
+    if not stored or not stored.get("original_wav"):
+        raise HTTPException(404, "Meeting audio not found; analyze again")
+    return Response(
+        content=stored["original_wav"],
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/meetings/{meeting_id}/audio/denoised")
+def get_meeting_audio_denoised(meeting_id: str):
+    """Playback-only denoise preview — never used by ASR/diarization."""
+    stored = meeting_audio.get(meeting_id)
+    if not stored or not stored.get("original_wav"):
+        raise HTTPException(404, "Meeting audio not found; analyze again")
+    if not stored.get("denoised_wav"):
+        try:
+            pcm = decode_to_pcm16(stored["original_wav"])
+            out_pcm, backend = denoise_pcm16(pcm)
+            stored["denoised_wav"] = pcm16_to_wav(out_pcm)
+            stored["denoise_backend"] = backend
+        except Exception as e:
+            raise HTTPException(503, f"Denoise preview failed: {e}") from e
+    return Response(
+        content=stored["denoised_wav"],
+        media_type="audio/wav",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Denoise-Backend": str(stored.get("denoise_backend") or ""),
+        },
+    )
 
 
 @app.put("/meetings/{meeting_id}/speakers")

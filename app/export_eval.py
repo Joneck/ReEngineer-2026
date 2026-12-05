@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.audio import SAMPLE_RATE, pcm16_to_float
+from app.audio import SAMPLE_RATE, estimate_snr_db, pcm16_to_float
 
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent.parent / "evaluate" / "results"
 SILENCE_DB = -40.0
@@ -38,12 +38,12 @@ def _eval_flags(u: dict) -> list[str]:
     return list(dict.fromkeys(flags))
 
 
-def audio_quality(pcm: bytes | None) -> dict:
+def audio_quality(pcm: bytes | None, snr_db: float | None = None) -> dict:
     if not pcm:
-        return {"snr_db": None, "clipping": False, "silence_pct": 0.0}
+        return {"snr_db": snr_db, "clipping": False, "silence_pct": 0.0}
     samples = pcm16_to_float(pcm)
     if samples.size == 0:
-        return {"snr_db": None, "clipping": False, "silence_pct": 0.0}
+        return {"snr_db": snr_db, "clipping": False, "silence_pct": 0.0}
     clipping = bool(np.any(np.abs(samples) >= CLIP_ABS))
     # Frame-level silence (~20 ms)
     frame = max(1, SAMPLE_RATE // 50)
@@ -55,8 +55,10 @@ def audio_quality(pcm: bytes | None) -> dict:
         rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
         db = 20.0 * np.log10(rms)
         silence_pct = float(100.0 * np.mean(db <= SILENCE_DB))
+    if snr_db is None:
+        snr_db = round(estimate_snr_db(pcm), 2)
     return {
-        "snr_db": None,
+        "snr_db": snr_db,
         "clipping": clipping,
         "silence_pct": round(silence_pct, 1),
     }
@@ -80,13 +82,14 @@ def to_eval_result(pipeline_out: dict, clip_id: str, pcm: bytes | None = None) -
 
     proc = pipeline_out.get("processing") or {}
     pcm_bytes = pcm if pcm is not None else pipeline_out.get("pcm")
+    snr = pipeline_out.get("snr_db")
     return {
         "id": clip_id,
         "mock": False,
-        "quality": audio_quality(pcm_bytes),
+        "quality": audio_quality(pcm_bytes, snr_db=snr if isinstance(snr, (int, float)) else None),
         "timings_ms": {
             "normalize": 0,
-            "denoise": 0,
+            "denoise": int(round(float(proc.get("denoise_sec") or 0) * 1000)),
             "diarization": int(round(float(proc.get("diarization_sec") or 0) * 1000)),
             "asr": int(round(float(proc.get("asr_sec") or 0) * 1000)),
         },
