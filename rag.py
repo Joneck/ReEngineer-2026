@@ -141,6 +141,8 @@ class MeetingRAG:
         query_embedding = self._embed([question])[0]
         where_filter = {"meeting_id": meeting_id} if meeting_id else None
 
+        prefix = ""
+
         results = self.collection.query(
             query_embeddings=[query_embedding],
             n_results=n_results,
@@ -160,7 +162,9 @@ class MeetingRAG:
         docs = [item[0] for item in relevant]
         metas = [item[1] for item in relevant]
         if not docs:
-            return "Nie ma wystarczających informacji w transkrypcji.", [], []
+            prefix = "Did not match any segments in the transcript. The answer is less trustworthy. "
+            docs = results.get("documents", [[]])[0]
+            metas = results.get("metadatas", [[]])[0]
 
         aliases = {
             str(k): str(v).strip()
@@ -222,9 +226,9 @@ class MeetingRAG:
                 cited_metas.append(meta)
 
         if not cited_docs and not re.search(r"not enough information|insufficient information|does not provide enough", content, re.I):
-            content = "Nie mogę potwierdzić odpowiedzi na podstawie znalezionych fragmentów transkrypcji."
+            content = "No direct citations used, less trustworthy answer." + content
 
-        return content, cited_docs, cited_metas
+        return prefix + content, cited_docs, cited_metas
 
 
 # Spelling used by the application layer; keep MeetingRAG for existing callers.
