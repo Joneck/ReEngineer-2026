@@ -2,7 +2,6 @@ import re
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
-from difflib import SequenceMatcher
 
 from app import asr, diarization
 from app.audio import decode_to_pcm16, duration_sec, rms_db, slice_pcm
@@ -16,7 +15,6 @@ MIN_ASR_SEC = 0.6
 ASR_WORKERS = 2
 OVERLAP_FLAG_RATIO = 0.3
 MIN_GROUP_OVERLAP_SEC = 0.2
-DUPLICATE_CONTAINMENT = 0.7
 # Phrases Whisper is known to invent on short or near-silent chunks.
 HALLUCINATION_PHRASES = {
     "thank you", "thanks for watching", "thank you for watching",
@@ -84,14 +82,12 @@ def _annotate_loudness(pcm: bytes, utterances: list[dict]) -> None:
         u["likely_noise"] = length <= NOISE_MAX_SEC and u["rms_rel_db"] <= QUIET_REL_DB
 
 
-def _transcribe_utterance(pcm: bytes, total: float, u: dict, language: str, audio_mode: str,
-                          tracks: dict[str, bytes] | None) -> dict:
+def _transcribe_utterance(pcm: bytes, total: float, u: dict, language: str, audio_mode: str) -> dict:
     if u["end"] - u["start"] < MIN_ASR_SEC or u.get("likely_noise"):
         return {"text": "", "segments": [], "skipped": True}
-    source = (tracks or {}).get(u["speaker"], pcm)
     start = max(0.0, u["start"] - PAD_SEC)
     end = min(total, u["end"] + PAD_SEC)
-    result = asr.transcribe_chunk(slice_pcm(source, start, end), offset=start, language=language, audio_mode=audio_mode)
+    result = asr.transcribe_chunk(slice_pcm(pcm, start, end), offset=start, language=language, audio_mode=audio_mode)
     for seg in result["segments"]:
         seg["start"] = round(min(max(seg["start"], u["start"]), u["end"]), 3)
         seg["end"] = round(min(max(seg["end"], u["start"]), u["end"]), 3)
@@ -102,36 +98,8 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
 
-def _containment(a: list[str], b: list[str]) -> float:
-    """Fraction of words of `a` found, in order, inside `b`."""
-    if not a:
-        return 0.0
-    blocks = SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
-    return sum(block.size for block in blocks) / len(a)
-
-
-def _suppress_duplicates(utterances: list[dict]) -> None:
-    """When mixed audio leaks into both speakers, keep the text only once."""
-    for i, u in enumerate(utterances):
-        for v in utterances[i + 1:]:
-            if v["start"] >= u["end"]:
-                break
-            if u["speaker"] == v["speaker"]:
-                continue
-            if _intersection(u["start"], u["end"], v["start"], v["end"]) < MIN_GROUP_OVERLAP_SEC:
-                continue
-            for a, b in ((u, v), (v, u)):
-                if not a["text"] or not b["text"] or a.get("duplicate_of") is not None:
-                    continue
-                if (_containment(_words(a["text"]), _words(b["text"])) >= DUPLICATE_CONTAINMENT
-                        and a["overlap_ratio"] >= b["overlap_ratio"]):
-                    a["suppressed_text"] = a["text"]
-                    a["text"] = ""
-                    a["duplicate_of"] = b["id"]
-
-
 def _assign_groups(utterances: list[dict]) -> list[dict]:
-    """Group utterances of different speakers that run at the same time."""
+    """Group nearby utterances; simultaneous groups are rare with exclusive diarization."""
     parent = list(range(len(utterances)))
 
     def find(x: int) -> int:
@@ -175,8 +143,6 @@ def _flags(u: dict) -> list[str]:
         flags.append("likely_noise")
     if u["asr_skipped"] and not u.get("likely_noise"):
         flags.append("too_short_for_asr")
-    elif u.get("duplicate_of") is not None:
-        flags.append("duplicate_of_overlapping_speaker")
     elif not u["text"] and not u["asr_skipped"]:
         flags.append("no_speech_recognized")
     elif (u["text"] and u["end"] - u["start"] <= HALLUCINATION_MAX_SEC
@@ -190,59 +156,35 @@ def _flags(u: dict) -> list[str]:
 def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
             min_speakers: int | None = 1, max_speakers: int | None = 4,
             reference_diarization: dict | None = None,
-            mode: str = "separate") -> dict:
+            mode: str = "cut") -> dict:
     """
     mode:
-      - "separate": pyannote speech-separation → per-speaker tracks → Whisper
-      - "cut": diarization only → cut mixed audio → Whisper
+      - "cut": pyannote diarization → cut mixed audio → Whisper
       - "reference": RTTM turns → cut mixed audio → Whisper
     """
     t_start = time.perf_counter()
     pcm = decode_to_pcm16(data)
     total = duration_sec(pcm)
 
-    tracks: dict[str, bytes] | None = None
     t0 = time.perf_counter()
     if reference_diarization is not None or mode == "reference":
         diar = reference_diarization
         model_name = "reference RTTM"
         mode_used = "reference"
-    elif mode == "cut":
+    else:
         diar = diarization.diarize(pcm, min_speakers=min_speakers, max_speakers=max_speakers)
         model_name = diarization.DIARIZATION_MODEL
         mode_used = "cut"
-    else:
-        try:
-            diar = diarization.separate(pcm, min_speakers=min_speakers, max_speakers=max_speakers)
-            tracks = diar.get("tracks") or {}
-            model_name = diar.get("model", diarization.SEPARATION_MODEL)
-            mode_used = "separate"
-        except Exception as e:
-            # Separation is gated / heavier; fall back so the UI still works.
-            print(f"[pipeline] separation failed ({e}); falling back to cut mode", flush=True)
-            diar = diarization.diarize(pcm, min_speakers=min_speakers, max_speakers=max_speakers)
-            model_name = diarization.DIARIZATION_MODEL
-            mode_used = "cut_fallback"
     diarization_sec = time.perf_counter() - t0
 
     utterances = _build_utterances(diar["turns"])
     _annotate_overlap(utterances, diar["overlaps"])
-    # Loudness is measured on the mixed recording (or separated track if available).
-    for u in utterances:
-        src = (tracks or {}).get(u["speaker"], pcm)
-        u["rms_db"] = round(rms_db(slice_pcm(src, u["start"], u["end"])), 1)
-    refs = [u["rms_db"] for u in utterances if u["end"] - u["start"] >= 1.0 and not u.get("overlap_ratio", 0) > 0.8]
-    if not refs:
-        refs = [u["rms_db"] for u in utterances if u["end"] - u["start"] >= 1.0]
-    baseline = statistics.median(refs) if refs else max((u["rms_db"] for u in utterances), default=-60.0)
-    for u in utterances:
-        u["rms_rel_db"] = round(u["rms_db"] - baseline, 1)
-        u["likely_noise"] = (u["end"] - u["start"]) <= NOISE_MAX_SEC and u["rms_rel_db"] <= QUIET_REL_DB
+    _annotate_loudness(pcm, utterances)
 
     t0 = time.perf_counter()
     with ThreadPoolExecutor(max_workers=ASR_WORKERS) as pool:
         results = list(pool.map(
-            lambda u: _transcribe_utterance(pcm, total, u, language, audio_mode, tracks),
+            lambda u: _transcribe_utterance(pcm, total, u, language, audio_mode),
             utterances,
         ))
     asr_sec = time.perf_counter() - t0
@@ -251,9 +193,8 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
         u["text"] = r["text"]
         u["asr_segments"] = r["segments"]
         u["asr_skipped"] = r["skipped"]
-        u["audio_source"] = "separated" if tracks and u["speaker"] in tracks else "mixed"
+        u["audio_source"] = "mixed"
 
-    _suppress_duplicates(utterances)
     groups = _assign_groups(utterances)
     for u in utterances:
         u["flags"] = _flags(u)
@@ -266,7 +207,6 @@ def analyze(data: bytes, language: str = "en", audio_mode: str = "raw",
         "asr_model": asr.MODEL_NAME,
         "diarization_model": model_name,
         "speakers": diar["speakers"],
-        "separated_speakers": sorted((tracks or {}).keys()),
         "overlaps": diar["overlaps"],
         "overlap_total_sec": round(overlap_total, 3),
         "utterances": utterances,

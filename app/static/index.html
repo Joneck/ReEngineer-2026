@@ -58,8 +58,7 @@
   <input type="file" id="file" accept="audio/*">
   <select id="language"><option value="en">en</option><option value="pl">pl</option><option value="auto">auto</option></select>
   <select id="mode">
-    <option value="separate">tryb: osobne ścieżki (separation)</option>
-    <option value="cut">tryb: wycinki ze wspólnego audio</option>
+    <option value="cut" selected>tryb: pyannote + Whisper (wycinki)</option>
     <option value="reference">tryb: wzorzec rttm + wycinki</option>
   </select>
   <label style="color:var(--muted)">maks. mówców <input type="number" id="maxSpk" value="4" min="1" max="10" style="width:60px"></label>
@@ -165,10 +164,7 @@ function renderTimeline() {
 
 function uttHtml(u, showSpeaker = true) {
   let text;
-  if (u.duplicate_of != null) {
-    const other = result.utterances[u.duplicate_of].speaker;
-    text = `<span class="placeholder">mówi jednocześnie z ${esc(other)} — treść nieodzyskana (ASR usłyszał głos ${esc(other)}: „${esc(u.suppressed_text)}”)</span>`;
-  } else if (u.flags.includes('likely_noise')) {
+  if (u.flags.includes('likely_noise')) {
     text = `<span class="placeholder">delikatny odgłos / szum (${u.rms_rel_db} dB względem typowej mowy), bez transkrypcji</span>`;
   } else if (u.asr_skipped) {
     text = `<span class="placeholder">krótka wypowiedź (&lt; 0.6 s), bez transkrypcji</span>`;

@@ -4,16 +4,14 @@ import warnings
 from functools import lru_cache
 from pathlib import Path
 
-import numpy as np
 import torch
 
-from app.audio import SAMPLE_RATE, float_to_pcm16, pcm16_to_float
+from app.audio import SAMPLE_RATE, pcm16_to_float
 
 warnings.filterwarnings("ignore", module="pyannote")
 warnings.filterwarnings("ignore", module="torchaudio")
 
 DIARIZATION_MODEL = os.getenv("DIARIZATION_MODEL", "pyannote/speaker-diarization-community-1")
-SEPARATION_MODEL = os.getenv("SEPARATION_MODEL", "pyannote/speech-separation-ami-1.0")
 DEVICE = os.getenv("DIARIZATION_DEVICE", "mps" if torch.backends.mps.is_available() else "cpu")
 
 _lock = threading.Lock()
@@ -34,57 +32,17 @@ def _token() -> str:
     return token
 
 
-def _patch_speechbrain_token_kwarg() -> None:
-    """pyannote 4.2 passes token= into speechbrain 1.x, which rejects it."""
-    try:
-        from speechbrain.inference.classifiers import EncoderClassifier
-    except ImportError:
-        return
-    if getattr(EncoderClassifier.from_hparams, "_rehear_patched", False):
-        return
-    original = EncoderClassifier.from_hparams
-
-    allowed = {
-        "hparams_file", "overrides", "overrides_must_match", "savedir",
-        "download_only", "local_strategy", "fetch_config", "run_opts",
-    }
-
-    def from_hparams(source, hparams_file="hyperparams.yaml", **kwargs):
-        # pyannote 4.2 forwards HF kwargs (token/revision/...) that speechbrain 1.x rejects
-        clean = {k: v for k, v in kwargs.items() if k in allowed and v is not None}
-        run_opts = clean.get("run_opts")
-        if isinstance(run_opts, dict) and isinstance(run_opts.get("device"), torch.device):
-            clean["run_opts"] = {**run_opts, "device": str(run_opts["device"])}
-        return original(source=source, hparams_file=hparams_file, **clean)
-
-    from_hparams._rehear_patched = True  # type: ignore[attr-defined]
-    EncoderClassifier.from_hparams = staticmethod(from_hparams)  # type: ignore[method-assign]
-
-
-def _load(name: str):
+@lru_cache(maxsize=1)
+def get_pipeline():
     from pyannote.audio import Pipeline
 
-    if "separation" in name:
-        _patch_speechbrain_token_kwarg()
-
-    pipeline = Pipeline.from_pretrained(name, token=_token())
+    pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL, token=_token())
     if pipeline is None:
         raise DiarizationError(
-            f"Could not load {name}. Accept its terms on huggingface.co "
-            f"(and for separation also pyannote/separation-ami-1.0)."
+            f"Could not load {DIARIZATION_MODEL}. Accept its terms on huggingface.co."
         )
     pipeline.to(torch.device(DEVICE))
     return pipeline
-
-
-@lru_cache(maxsize=1)
-def get_pipeline():
-    return _load(DIARIZATION_MODEL)
-
-
-@lru_cache(maxsize=1)
-def get_separation_pipeline():
-    return _load(SEPARATION_MODEL)
 
 
 def _waveform(pcm: bytes) -> dict:
@@ -104,40 +62,25 @@ def _summarize(annotation) -> dict:
 
 
 def diarize(pcm: bytes, min_speakers: int | None = None, max_speakers: int | None = None) -> dict:
-    """Overlap-aware speaker turns only (no separated audio)."""
+    """
+    Speaker turns for ASR cuts.
+
+    Prefer exclusive diarization (one speaker per moment) so Whisper gets cleaner
+    chunks and speaker assignment stays stable. Overlaps from the full annotation
+    are kept only as metadata for the UI.
+    """
     with _lock:
         output = get_pipeline()(_waveform(pcm), min_speakers=min_speakers, max_speakers=max_speakers)
-    return _summarize(output.speaker_diarization)
 
+    # community-1 / pyannote 4.x: exclusive = no simultaneous labels.
+    exclusive = getattr(output, "exclusive_speaker_diarization", None)
+    full = getattr(output, "speaker_diarization", output)
 
-def separate(pcm: bytes, min_speakers: int | None = None, max_speakers: int | None = None) -> dict:
-    """Diarization + one mono PCM16 track per speaker (other voices suppressed)."""
-    with _lock:
-        annotation, sources = get_separation_pipeline()(
-            _waveform(pcm),
-            min_speakers=min_speakers,
-            max_speakers=max_speakers,
-        )
-    result = _summarize(annotation)
-    result["model"] = SEPARATION_MODEL
-    if sources is None:
-        result["tracks"] = {}
-        return result
-
-    # sources.data: (num_samples, num_speakers), aligned with annotation.labels()
-    labels = list(annotation.labels())
-    n_samples = int(round(len(pcm) / 2))
-    tracks: dict[str, bytes] = {}
-    for i, speaker in enumerate(labels):
-        if i >= sources.data.shape[1]:
-            break
-        wave = np.asarray(sources.data[:, i], dtype=np.float32)
-        if len(wave) < n_samples:
-            wave = np.pad(wave, (0, n_samples - len(wave)))
-        elif len(wave) > n_samples:
-            wave = wave[:n_samples]
-        tracks[speaker] = float_to_pcm16(wave)
-    result["tracks"] = tracks
+    result = _summarize(exclusive if exclusive is not None else full)
+    if exclusive is not None:
+        # Keep overlap bands from the overlap-aware annotation for display only.
+        result["overlaps"] = _summarize(full)["overlaps"]
+        result["speakers"] = sorted(set(result["speakers"]) | set(_summarize(full)["speakers"]))
     return result
 
 

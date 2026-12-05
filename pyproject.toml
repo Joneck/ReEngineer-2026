@@ -9,19 +9,10 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "python-multipart>=0.0.9",
     "pyannote-audio>=4.0",
-    "asteroid>=0.5.2",
-    "asteroid-filterbanks>=0.4.0",
     "python-dotenv>=1.2.4",
     "numpy>=2.2.6",
-    "lightning>=2.5",
-    "pytorch-lightning>=2.5",
-    "transformers>=4.40",
-    "speechbrain>=1.1.2",
 ]
 
 [tool.uv]
 package = false
-# asteroid pins an ancient pytorch-lightning for training; we only need it for inference.
-override-dependencies = [
-    "pytorch-lightning>=2.5",
-]
+
